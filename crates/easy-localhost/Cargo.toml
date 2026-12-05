@@ -9,3 +9,15 @@ description = "Localhost port scanning, project root mapping, and 3-layer HTTP h
 
 [dependencies]
 easy-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+insta = { version = "1", features = ["json"] }
+tempfile.workspace = true
