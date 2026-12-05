@@ -5,7 +5,30 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-description = "Framework-agnostic presentation models and view helpers for EASY-LOCALHOST (pending ADR-001)."
+description = "Native Graphite/Lime desktop GUI (eframe/egui) and system tray integration for EASY-LOCALHOST."
+
+[features]
+default = []
+wgpu-fallback = ["eframe/wgpu"]
 
 [dependencies]
 easy-core.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+eframe = { version = "0.38.0", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "system_fonts",
+] }
+egui = "0.38.0"
+egui_extras = "0.38.0"
+tray-icon = { version = "0.28.0", default-features = false, features = ["muda-common-controls-v6"] }
+muda = { version = "0.22.2", default-features = false, features = ["common-controls-v6"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio = { version = "1.53", default-features = false, features = ["sync"] }
