@@ -5,6 +5,31 @@
 //!
 //! Safety invariant: `easy-windows` is the ONLY crate in the workspace allowed
 //! to contain `unsafe` Win32 FFI blocks, each requiring an explicit `// SAFETY:` comment.
+//! No raw Win32 `HANDLE` ever leaves this crate's boundary.
+
+pub mod docker;
+pub mod elevation;
+pub mod error;
+pub mod handle;
+pub mod jobs;
+pub mod memory;
+pub mod networking;
+pub mod processes;
+
+pub use docker::{WindowsDockerClient, DEFAULT_DOCKER_PIPE, DEFAULT_DOCKER_TIMEOUT_MS};
+pub use elevation::{
+    is_current_process_elevated, launch_elevated_request, ElevatedAction, ElevationLaunchOutcome,
+    ElevationRequest, ShellExecutePreview,
+};
+pub use error::WindowsError;
+pub use handle::{JobHandle, OwnedHandle, SnapshotHandle};
+pub use jobs::{spawn_wrapped_process, WindowsJobController, WrappedProcess, WrappedSpawnRequest};
+pub use memory::WindowsMemoryProvider;
+pub use networking::{
+    classify_listener_origin, deduplicate_dual_stack_sockets, is_wslrelay_process_name,
+    WindowsNetworkProvider,
+};
+pub use processes::WindowsProcessProvider;
 
 use easy_core::{Clock, EasyResult, SystemClock};
 
@@ -36,6 +61,11 @@ pub fn win32_error_success_code() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -44,5 +74,31 @@ mod tests {
         assert_eq!(cap.target_os, std::env::consts::OS);
         assert_eq!(win32_error_success_code(), 0);
         assert!(smoke_check_host_platform().is_ok());
+    }
+
+    #[test]
+    fn self_spawn_helper() {
+        let Some(role) = std::env::var("EASY_WINDOWS_TEST_CHILD_ROLE").ok() else {
+            return;
+        };
+        if role == "sleep" {
+            std::thread::sleep(Duration::from_secs(15));
+        } else if role == "parent_with_child" {
+            let exe = std::env::current_exe().unwrap();
+            let mut grandchild = Command::new(exe)
+                .args(["--exact", "tests::self_spawn_helper", "--nocapture"])
+                .env("EASY_WINDOWS_TEST_CHILD_ROLE", "sleep")
+                .creation_flags(0x0800_0000)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            println!("grandchild_pid={}", grandchild.id());
+            let _ = std::io::stdout().flush();
+            std::thread::sleep(Duration::from_secs(15));
+            let _ = grandchild.kill();
+            let _ = grandchild.wait();
+        }
     }
 }
