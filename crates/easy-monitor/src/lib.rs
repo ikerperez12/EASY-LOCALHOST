@@ -3,7 +3,39 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 //! Unified orchestration layer combining localhost scanning, AI session tracking,
-//! and post-session memory cleanup plans.
+//! background application governance, adaptive sampling, and honest memory recovery.
+
+pub mod background;
+pub mod coordinator;
+pub mod error;
+pub mod metrics;
+mod protection;
+pub mod recovery;
+
+pub use background::{
+    BackgroundAppManager, BackgroundAppOverrides, BackgroundAppPlanPreview,
+};
+pub use coordinator::{
+    BoxFuture, CommandOutcome, NoopCommandHandler, SamplingConfig, SamplingCoordinator,
+    SamplingCoordinatorHandle, SnapshotSampler, SyncSnapshotSampler, UiCommandHandler,
+    WindowVisibility, DEFAULT_TRAY_INTERVAL, DEFAULT_VISIBLE_INTERVAL,
+};
+pub use error::{MonitorError, MonitorResult};
+pub use metrics::{
+    CategoryMemoryAttribution, CategoryMemoryUsage, HonestMemoryReport, MetricsCollector,
+    MetricsHistory, SystemMemoryDelta, SystemMemorySummary, DEFAULT_METRICS_HISTORY_CAPACITY,
+};
+pub use protection::{
+    evaluate_process_protection, is_protected_ide_executable, is_protected_self_executable,
+    PROTECTED_IDE_EXECUTABLES, PROTECTED_SELF_EXECUTABLES,
+};
+pub use recovery::{
+    DisabledSystemCacheFlusher, Level2CacheFlushConfig, Level2CacheFlushReport,
+    Level2Confirmation, MemoryRecoveryService, OrphanCleanupEligibility,
+    PostSessionDryRunPreview, PostSessionExecuteOptions, PostSessionPlanRequest,
+    SmartTrimReport, SmartTrimTarget, SmartTrimTargetReport, SystemCacheFlushResult,
+    SystemCacheFlusher, LEVEL2_CACHE_FLUSH_WARNING, SMART_TRIM_HONEST_EXPLANATION,
+};
 
 use easy_core::{Clock, RawListeningSocket, SystemMemoryMetrics, SystemSnapshot};
 use easy_localhost::filter_localhost_sockets;
