@@ -2,47 +2,29 @@
 #![deny(unused_must_use)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-//! AI coding session lifecycle tracking, hook registration, and orphan detection.
+//! AI coding session lifecycle tracking, safe hook installation, multi-signal
+//! fingerprinting, managed `wrap` sessions, and conservative orphan attribution.
 
-use easy_core::{HookStatus, SessionTool};
+pub mod error;
+pub mod fingerprint;
+pub mod hooks;
+pub mod managed;
+pub mod reaper;
+pub mod registry;
 
-/// Builds the default hook compatibility status entries for supported AI coding tools.
-pub fn default_hook_matrix() -> Vec<HookStatus> {
-    let tools = [
-        SessionTool::ClaudeCode,
-        SessionTool::CodexCli,
-        SessionTool::Orca,
-        SessionTool::Antigravity,
-        SessionTool::VsCodeCursor,
-    ];
-
-    tools
-        .into_iter()
-        .map(|tool| {
-            let compatibility = tool.default_hook_compatibility();
-            HookStatus {
-                tool,
-                compatibility,
-                installed: false,
-                hook_path: None,
-                last_heartbeat: None,
-                detail: "not configured".to_string(),
-            }
-        })
-        .collect()
-}
+pub use error::{SessionsError, SessionsResult};
+pub use fingerprint::AiFingerprintEngine;
+pub use hooks::{
+    default_hook_matrix, handle_hook_start, handle_hook_stop, handle_hook_stop_with_processes,
+    parse_native_hook_payload, resolve_pid_identity, HookInstallOutcome, HookInstallPreview,
+    HookInstaller, HookStartInput, HookStopInput, HookStopOutcome, HookUninstallOutcome,
+    HookVerificationReport, NativeHookEvent, NativeHookEventKind,
+};
+pub use managed::{ManagedCloseReport, ManagedSessionLauncher, ManagedSessionReport};
+pub use reaper::{OrphanReaper, ReaperConfig};
+pub use registry::{
+    default_registry_path, is_valid_transition, CloseConfirmation, RegistryConfig, SessionRegistry,
+};
 
 #[cfg(test)]
-mod tests {
-    use easy_core::HookCompatibility;
-
-    use super::*;
-
-    #[test]
-    fn hook_matrix_distinguishes_native_and_wrap_only_tools() {
-        let matrix = default_hook_matrix();
-        assert_eq!(matrix.len(), 5);
-        assert_eq!(matrix[0].compatibility, HookCompatibility::NativeVerified);
-        assert_eq!(matrix[2].compatibility, HookCompatibility::WrapOrPassiveOnly);
-    }
-}
+mod tests;

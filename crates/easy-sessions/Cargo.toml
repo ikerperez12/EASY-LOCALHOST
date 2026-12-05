@@ -8,4 +8,13 @@ repository.workspace = true
 description = "AI coding session tracking, hook compatibility registry, and orphan attribution."
 
 [dependencies]
+chrono.workspace = true
 easy-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
