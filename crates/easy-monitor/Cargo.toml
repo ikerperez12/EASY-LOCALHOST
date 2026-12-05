@@ -1,0 +1,13 @@
+[package]
+name = "easy-monitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Unified monitor orchestration combining localhost discovery, sessions, and memory cleanup."
+
+[dependencies]
+easy-core.workspace = true
+easy-localhost.workspace = true
+easy-sessions.workspace = true

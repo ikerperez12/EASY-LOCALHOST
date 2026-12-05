@@ -1,0 +1,24 @@
+[package]
+name = "easy-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "EASY-LOCALHOST v4.x Windows desktop application entrypoint."
+
+[[bin]]
+name = "EasyLocalhost"
+path = "src/main.rs"
+
+[[test]]
+name = "workspace_smoke"
+path = "../../tests/workspace_smoke.rs"
+
+[dependencies]
+easy-core.workspace = true
+easy-monitor.workspace = true
+easy-ui.workspace = true
+easy-windows.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

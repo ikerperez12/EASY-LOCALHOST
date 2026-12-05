@@ -1,0 +1,11 @@
+[package]
+name = "easy-sessions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "AI coding session tracking, hook compatibility registry, and orphan attribution."
+
+[dependencies]
+easy-core.workspace = true

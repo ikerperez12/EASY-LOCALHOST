@@ -1,0 +1,11 @@
+[package]
+name = "easy-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Framework-agnostic presentation models and view helpers for EASY-LOCALHOST (pending ADR-001)."
+
+[dependencies]
+easy-core.workspace = true

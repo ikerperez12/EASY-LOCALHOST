@@ -1,0 +1,35 @@
+EASY-LOCALHOST
+Copyright (c) 2026 Iker
+
+This product is licensed under the MIT License (see LICENSE).
+
+================================================================================
+Clean-Room & License Compliance Notice (Section 9.2)
+================================================================================
+
+1. Clean-Room Implementation Hygiene
+   All Rust crates in this workspace are clean-room implementations authored
+   exclusively against documented public Windows APIs, standard networking
+   protocols, and project specifications. No GPLv3, AGPL, or incompatible
+   copyleft source code is incorporated or derived.
+
+2. Third-Party Dependencies (MIT / Apache-2.0 / Permissive Only)
+   Third-party Rust crates used by EASY-LOCALHOST are verified via `cargo-deny`
+   (`deny.toml`) to comply strictly with permissive licenses:
+     - MIT
+     - Apache-2.0 (including Apache-2.0 WITH LLVM-exception)
+     - BSD-2-Clause / BSD-3-Clause
+     - ISC
+     - Unicode-3.0
+     - Zlib
+
+   Core third-party attribution summary (see Cargo.lock and release
+   EasyLocalhost-sbom.cdx.json for exact resolved versions and transitive crates):
+     - chrono (MIT OR Apache-2.0)
+     - clap (MIT OR Apache-2.0)
+     - serde / serde_json (MIT OR Apache-2.0)
+     - thiserror (MIT OR Apache-2.0)
+     - toml (MIT OR Apache-2.0)
+     - tracing / tracing-subscriber (MIT)
+     - uuid (Apache-2.0 OR MIT)
+     - windows-sys / windows-targets (MIT OR Apache-2.0)

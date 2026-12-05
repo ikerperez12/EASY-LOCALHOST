@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/easy-windows",
+    "crates/easy-core",
+    "crates/easy-localhost",
+    "crates/easy-sessions",
+    "crates/easy-monitor",
+    "crates/easy-ui",
+    "crates/easy-app",
+    "crates/easy-cli",
+]
+
+[workspace.package]
+version = "4.0.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+repository = "https://github.com/ikerperez12/EASY-LOCALHOST"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[workspace.dependencies]
+easy-core = { path = "crates/easy-core" }
+easy-windows = { path = "crates/easy-windows" }
+easy-localhost = { path = "crates/easy-localhost" }
+easy-sessions = { path = "crates/easy-sessions" }
+easy-monitor = { path = "crates/easy-monitor" }
+easy-ui = { path = "crates/easy-ui" }
+
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.14"
+thiserror = "2.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

@@ -1,0 +1,176 @@
+# Declarative Background Apps & Additive Allowlist Rules (Schema v1)
+#
+# Binding invariant:
+# [system_allowlist] is STRICTLY ADDITIVE ONLY. Hardcoded Windows critical OS,
+# Session 0, security/Defender, and EASY-LOCALHOST self-protection rules inside
+# `easy-core::rules` can never be cleared or weakened by edits to this file.
+
+version = 1
+
+[system_allowlist]
+protected_executables = [
+    "system",
+    "registry",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "winlogon.exe",
+    "svchost.exe",
+    "dwm.exe",
+    "explorer.exe",
+    "fontdrvhost.exe",
+    "sihost.exe",
+    "taskhostw.exe",
+    "ctfmon.exe",
+    "msmpeng.exe",
+    "nissrv.exe",
+    "securityhealthservice.exe",
+    "securityhealthsystray.exe",
+    "audiodg.exe",
+    "spoolsv.exe",
+    "wudfhost.exe",
+    "dashost.exe",
+    "runtimebroker.exe",
+    "searchindexer.exe",
+    "easylocalhost.exe",
+    "easy-localhost.exe",
+]
+protected_path_prefixes = [
+    "C:\\Windows\\System32",
+    "C:\\Windows\\SysWOW64",
+    "C:\\Windows\\WinSxS",
+    "C:\\Program Files\\Windows Defender",
+    "C:\\ProgramData\\Microsoft\\Windows Defender",
+]
+
+[[app]]
+id = "steam"
+display_name = "Steam"
+category = "game_launcher"
+executables = ["steam.exe", "steamwebhelper.exe", "steamservice.exe"]
+default_level = "identified"
+warning_hint = "Closing Steam will stop active downloads and overlays."
+min_ram_mb = 80
+graceful_close = true
+
+[[app]]
+id = "epic-games"
+display_name = "Epic Games Launcher"
+category = "game_launcher"
+executables = ["epicgameslauncher.exe", "epicwebhelper.exe"]
+default_level = "identified"
+warning_hint = "Closing Epic Games Launcher pauses game updates and Unreal Engine launcher tasks."
+min_ram_mb = 80
+graceful_close = true
+
+[[app]]
+id = "discord"
+display_name = "Discord"
+category = "chat"
+executables = ["discord.exe"]
+default_level = "identified"
+warning_hint = "Closing Discord disconnects active voice channels and chat."
+min_ram_mb = 100
+graceful_close = true
+
+[[app]]
+id = "slack"
+display_name = "Slack"
+category = "chat"
+executables = ["slack.exe"]
+default_level = "identified"
+warning_hint = "Closing Slack stops desktop notifications until reopened."
+min_ram_mb = 100
+graceful_close = true
+
+[[app]]
+id = "teams"
+display_name = "Microsoft Teams"
+category = "chat"
+executables = ["ms-teams.exe", "teams.exe"]
+default_level = "identified"
+warning_hint = "Closing Microsoft Teams disconnects meetings and desktop notifications."
+min_ram_mb = 120
+graceful_close = true
+
+[[app]]
+id = "spotify"
+display_name = "Spotify"
+category = "media"
+executables = ["spotify.exe"]
+default_level = "identified"
+warning_hint = "Closing Spotify stops background audio playback."
+min_ram_mb = 80
+graceful_close = true
+
+[[app]]
+id = "onedrive"
+display_name = "Microsoft OneDrive"
+category = "cloud_sync"
+executables = ["onedrive.exe"]
+default_level = "identified"
+warning_hint = "Closing OneDrive pauses cloud file synchronization."
+min_ram_mb = 50
+graceful_close = true
+
+[[app]]
+id = "dropbox"
+display_name = "Dropbox"
+category = "cloud_sync"
+executables = ["dropbox.exe", "dropboxupdate.exe"]
+default_level = "identified"
+warning_hint = "Closing Dropbox pauses cloud file synchronization."
+min_ram_mb = 50
+graceful_close = true
+
+[[app]]
+id = "notion"
+display_name = "Notion"
+category = "productivity"
+executables = ["notion.exe"]
+default_level = "identified"
+warning_hint = "Ensure local drafts are synced before closing Notion."
+min_ram_mb = 80
+graceful_close = true
+
+[[app]]
+id = "figma"
+display_name = "Figma"
+category = "design"
+executables = ["figma.exe", "figma_agent.exe"]
+default_level = "identified"
+warning_hint = "Closing Figma closes open design tabs and local font helper."
+min_ram_mb = 100
+graceful_close = true
+
+[[app]]
+id = "adobe-ipc"
+display_name = "Adobe Creative Cloud / IPC"
+category = "creative_suite"
+executables = ["adobeipcbroker.exe", "creative cloud.exe", "cclibrary.exe", "coresync.exe"]
+default_level = "identified"
+warning_hint = "Closing Adobe IPC may interrupt Creative Cloud asset sync."
+min_ram_mb = 60
+graceful_close = true
+
+[[app]]
+id = "widgets"
+display_name = "Windows Widgets"
+category = "desktop_widget"
+executables = ["widgets.exe", "widgetservice.exe"]
+default_level = "identified"
+warning_hint = "Windows may restart Widgets automatically when the Widgets board is opened."
+min_ram_mb = 50
+graceful_close = true
+
+[[app]]
+id = "phone-link"
+display_name = "Microsoft Phone Link"
+category = "companion"
+executables = ["phoneexperiencehost.exe", "yourphone.exe"]
+default_level = "identified"
+warning_hint = "Closing Phone Link pauses phone notification mirroring."
+min_ram_mb = 50
+graceful_close = true

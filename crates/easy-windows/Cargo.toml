@@ -1,0 +1,12 @@
+[package]
+name = "easy-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Windows Win32 FFI adapters for process inspection, sockets, Job Objects, and memory metrics."
+
+[dependencies]
+easy-core.workspace = true
+windows-sys.workspace = true
