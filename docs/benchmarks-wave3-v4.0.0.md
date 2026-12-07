@@ -146,3 +146,36 @@ python scripts/benchmark-wave3.py --scan-trials 0 --gui-trials 3 --gui-settle-se
 | CPU during a 21-second Auto window (% of one logical core) | 3.9 / 5.5 | 1.0 / 1.0 |
 
 Desktop memory remains above the v3.0.4 comparison on USS, Private Bytes, and RSS. The longer CPU run favors Rust. The acceptance criteria also require the remaining behavioral and visual checks in the [parity checklist](parity-checklist-v3.0.4.md).
+
+## Desktop security controls and diagnostic buffer
+
+This paired run compares Python v3.0.4, Rust `b4c06d9`, and Rust `3fa7b59` on the same Windows host. The last build adds the [desktop security controls](SECURITY.md#23-controles-de-seguridad-del-escritorio) and lowers the capacity of the rolling diagnostic channel from 128,000 to 4,096 lines. The structured audit log is separate. All three builds used their default settings, including active localhost checks. The host had 51 ambient listeners. Each scan workload used seven fresh processes per version in rotating order.
+
+```powershell
+cargo build --release --locked
+cargo build -p easy-app --release --locked --features benchmark-render --target-dir target/benchmark-render
+python scripts/benchmark-wave3.py --scan-trials 7 --gui-trials 3 --gui-settle-seconds 8 --gui-cpu-seconds 14 --render-trials 3 --compare-rust-dir path/to/b4c06d9/release
+```
+
+| Workload | Ports seen | Python v3.0.4 p50 / p95 (ms) | Rust `b4c06d9` p50 / p95 (ms) | Rust `3fa7b59` p50 / p95 (ms) |
+|---|---:|---:|---:|---:|
+| Ambient only | 51 | 678.9 / 696.0 | 521.0 / 525.0 | 519.0 / 524.1 |
+| 8 listeners | 59 | 691.8 / 706.2 | 520.0 / 541.8 | 524.0 / 530.0 |
+| 50 steady listeners | 101 | 733.8 / 894.5 | 525.0 / 532.5 | 525.0 / 528.4 |
+| 50 listeners, 10 silent | 101 | 759.6 / 770.5 | 550.0 / 615.7 | 550.0 / 588.7 |
+| 50 listeners with churn | 101–105 | 819.5 / 841.1 | 560.0 / 577.4 | 559.0 / 567.2 |
+
+The churn workers completed 21,456 cycles across the three builds. For 50 listeners with churn, the current Rust build cut median scan time by 32% and p95 by 33% against Python. Median process wall time including startup was 1,052.8 ms in Python, 579.2 ms in the previous Rust build, and 576.5 ms in the current one. The two Rust builds had similar internal scan medians across the five workloads.
+
+The desktop sample used three fresh launches per version, with memory sampled eight seconds after the window appeared and CPU averaged over the following 14 seconds. The rendered-scan run used the separate OpenGL marker build and the same Tk idle callback as before. It compared Python and the current Rust build with eight fixture listeners plus ambient load.
+
+| Desktop metric | Python v3.0.4 p50 / p95 | Rust `b4c06d9` p50 / p95 | Rust `3fa7b59` p50 / p95 |
+|---|---:|---:|---:|
+| Time to visible window (ms) | 691.0 / 1081.8 | 430.2 / 649.1 | 400.6 / 622.9 |
+| Time to first rendered scan (ms) | 3725.9 / 3906.7 | — | 648.2 / 913.6 |
+| USS (MiB) | 41.68 / 43.29 | 61.69 / 61.78 | 55.84 / 56.65 |
+| Private Bytes (MiB) | 45.66 / 47.34 | 95.31 / 96.04 | 89.03 / 91.30 |
+| RSS (MiB) | 64.14 / 65.76 | 97.38 / 98.66 | 91.47 / 92.29 |
+| CPU during a 14-second Auto window (% of one logical core) | 4.0 / 6.5 | 0.8 / 0.9 | 0.9 / 1.0 |
+
+Median USS, Private Bytes, and RSS fell by 5.84, 6.28, and 5.90 MiB respectively compared with the previous Rust build. The current build rendered the first scan 83% sooner than Python and used less CPU in the 14-second window. Its median RSS still exceeded Python by 27.33 MiB. The memory difference and the remaining [parity checks](parity-checklist-v3.0.4.md) keep M4 open.
