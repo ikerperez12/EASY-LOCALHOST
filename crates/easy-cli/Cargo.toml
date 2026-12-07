@@ -12,9 +12,20 @@ name = "easy-localhost"
 path = "src/main.rs"
 
 [dependencies]
+chrono.workspace = true
 clap.workspace = true
 easy-core.workspace = true
+easy-localhost.workspace = true
 easy-monitor.workspace = true
+easy-sessions.workspace = true
 easy-windows.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
+tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
