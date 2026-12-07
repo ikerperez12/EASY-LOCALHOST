@@ -85,3 +85,5 @@ The churn workers completed 29,148 cycles across all three versions. The follow-
 | CPU during visible auto-refresh (% of one logical core) | 6.5 / 6.5 | 4.5 / 4.9 | 4.0 / 5.0 |
 
 The follow-up lowered all three median memory counters by about 4–5 MiB from Wave 3. Python still uses less desktop memory. The follow-up showed a visible window sooner than Python and later than the previous Rust build in this three-launch sample. The live-host scan comparison supports the latency improvement. Desktop memory, warm isolated scans, and timing through the first rendered scan remain open for full M4 performance sign-off.
+
+The follow-up Criterion run estimated 1.53 ms for cold project resolution across eight fixture repositories. One desktop working-set sample attributed 12.05 MiB of resident image pages to the NVIDIA OpenGL driver modules loaded by Rust. The paired desktop table measures the whole process. [Win32 working-set API](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-queryworkingset)

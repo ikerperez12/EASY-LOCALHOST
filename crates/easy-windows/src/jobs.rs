@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use easy_core::{EasyError, EasyResult, JobController, ProcessIdentity, SessionId};
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     CREATE_SUSPENDED, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-    PROCESS_TERMINATE, STARTF_USESHOWWINDOW, STARTUPINFOW,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTF_USESHOWWINDOW, STARTUPINFOW,
 };
 
 use crate::error::WindowsError;
@@ -18,6 +19,7 @@ use crate::handle::{
 };
 
 const SESSION_JOB_PREFIX: &str = r"Local\EasyLocalhost-";
+const JOB_EXIT_WAIT: Duration = Duration::from_secs(1);
 
 /// Request parameters for spawning a wrapped child process under a Windows Job Object.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,7 +193,21 @@ impl JobController for WindowsJobController {
 
         let members = resolve_job_pids(&job).unwrap_or_default();
         let member_count = members.len();
+        let wait_handles: Vec<_> = members
+            .iter()
+            .filter_map(|&id| ProcessHandle::open_verified(id, PROCESS_SYNCHRONIZE).ok())
+            .collect();
         job.terminate_all(1)?;
+
+        // A job can drop its members before their process handles are signaled.
+        // Let callers inspect survivors after the verified members have had time to exit.
+        let deadline = Instant::now() + JOB_EXIT_WAIT;
+        for handle in wait_handles {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let wait_ms = u32::try_from(remaining.as_millis()).unwrap_or(0);
+            // SAFETY: Each handle was opened with PROCESS_SYNCHRONIZE.
+            unsafe { WaitForSingleObject(handle.as_raw(), wait_ms) };
+        }
         for id in members {
             unregister_own_group_identity(id);
         }
@@ -419,7 +435,7 @@ mod tests {
             let killed = controller.terminate_session_job(&job_name).unwrap();
             assert!(killed >= 1);
 
-            let exit = wrapped.wait(2_000).unwrap();
+            let exit = wrapped.wait(0).unwrap();
             assert!(exit.is_some());
             assert!(controller.list_job_processes(&job_name).unwrap().is_empty());
         } else {
