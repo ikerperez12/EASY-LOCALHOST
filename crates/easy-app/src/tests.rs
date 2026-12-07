@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::actions::validate_loopback_browser_url;
+use crate::actions::{find_chrome, validate_loopback_browser_url};
 use crate::config::{AppPaths, AppSettings};
 use crate::{parse_cli_args, CliMode};
 
@@ -58,4 +58,26 @@ fn browser_targets_use_loopback_and_require_a_nonzero_port() {
         "http://localhost:5173"
     );
     assert!(validate_loopback_browser_url(0).is_err());
+}
+
+#[test]
+fn browser_prefers_the_first_installed_chrome() {
+    let root = tempfile::tempdir().unwrap();
+    let system = root.path().join("Program Files");
+    let system_x86 = root.path().join("Program Files (x86)");
+    let user = root.path().join("LocalAppData");
+    let roots = [system, system_x86.clone(), user.clone()];
+
+    assert_eq!(find_chrome(roots.clone()), None);
+
+    let chrome = |root: PathBuf| {
+        let exe = root.join(r"Google\Chrome\Application\chrome.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::File::create(&exe).unwrap();
+        exe
+    };
+    let user_chrome = chrome(user);
+    assert_eq!(find_chrome(roots.clone()), Some(user_chrome));
+    let system_chrome = chrome(system_x86);
+    assert_eq!(find_chrome(roots), Some(system_chrome));
 }

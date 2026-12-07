@@ -12,8 +12,8 @@ use tracing::{debug, warn};
 use crate::error::{MonitorError, MonitorResult};
 use crate::metrics::{MetricsHistory, DEFAULT_METRICS_HISTORY_CAPACITY};
 
-/// Default sampling interval when the desktop window is visible (`2s`).
-pub const DEFAULT_VISIBLE_INTERVAL: Duration = Duration::from_secs(2);
+/// Default Auto sampling interval when the desktop window is visible (`7s`).
+pub const DEFAULT_VISIBLE_INTERVAL: Duration = Duration::from_millis(RefreshMode::AUTO_INTERVAL_MS);
 
 /// Default sampling interval when the application is minimized to the system tray (`10s`).
 pub const DEFAULT_TRAY_INTERVAL: Duration = Duration::from_secs(10);
@@ -167,7 +167,7 @@ impl SamplingCoordinatorHandle {
         self.send_command(UiCommand::RefreshNow).await
     }
 
-    /// Updates window visibility (`Visible` = 2s, `MinimizedToTray` = 10s by default).
+    /// Updates Auto sampling cadence (`Visible` = 7s, `MinimizedToTray` = 10s by default).
     pub fn set_visibility(&self, visibility: WindowVisibility) -> MonitorResult<()> {
         self.visibility_tx
             .send(visibility)
@@ -536,7 +536,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn coordinator_uses_adaptive_2s_visible_10s_tray_and_immediate_refresh_now() {
+    async fn coordinator_uses_adaptive_7s_visible_10s_tray_and_immediate_refresh_now() {
         let clock = StaticClock { now: Utc::now() };
         let initial = build_baseline_snapshot(&clock);
         let sampler = Arc::new(CountingSampler::new());
@@ -551,8 +551,10 @@ mod tests {
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 1);
         assert_eq!(handle.latest_snapshot().scan_elapsed_ms, 1);
 
-        // Visible cadence = 2s: advancing 2s produces sample #2.
-        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::advance(Duration::from_secs(6)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 1);
+        tokio::time::advance(Duration::from_secs(1)).await;
         tokio::task::yield_now().await;
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 2);
         assert_eq!(handle.latest_snapshot().scan_elapsed_ms, 2);
@@ -563,7 +565,7 @@ mod tests {
             .unwrap();
         tokio::task::yield_now().await;
 
-        // Advancing 5s (total 7s since sample #2) must NOT trigger a new sample under 10s tray mode.
+        // Five seconds after sample #2 is too early under 10s tray mode.
         tokio::time::advance(Duration::from_secs(5)).await;
         tokio::task::yield_now().await;
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 2);
@@ -642,7 +644,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn coordinator_never_runs_periodic_purge_timers_and_restores_2s_when_visible_again() {
+    async fn coordinator_never_runs_periodic_purge_timers_and_restores_7s_when_visible_again() {
         let clock = StaticClock { now: Utc::now() };
         let initial = build_baseline_snapshot(&clock);
         let sampler = Arc::new(CountingSampler::new());
@@ -658,7 +660,7 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 1);
 
-        // Minimize to tray (10s), advance 10s -> sample #2, then restore Visible (2s).
+        // Minimize to tray (10s), advance 10s -> sample #2, then restore Visible (7s).
         handle
             .set_visibility(WindowVisibility::MinimizedToTray)
             .unwrap();
@@ -667,7 +669,7 @@ mod tests {
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 2);
 
         handle.set_visibility(WindowVisibility::Visible).unwrap();
-        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::advance(Duration::from_secs(7)).await;
         tokio::task::yield_now().await;
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 3);
 
@@ -685,7 +687,6 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(sampler.samples_taken.load(Ordering::SeqCst), 4);
 
-        // Across 14s of periodic sampling, ZERO automatic trims ran!
         assert_eq!(handler.trim_invocations.load(Ordering::SeqCst), 0);
 
         handle.shutdown();

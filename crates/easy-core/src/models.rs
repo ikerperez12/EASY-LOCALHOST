@@ -405,6 +405,9 @@ pub enum RefreshMode {
 }
 
 impl RefreshMode {
+    /// Default Auto refresh interval while the desktop window is visible.
+    pub const AUTO_INTERVAL_MS: u64 = 7_000;
+
     /// Cycles through the supported refresh modes in UI order: Auto -> 10s -> 5s -> Manual -> Auto.
     pub fn next(self) -> Self {
         match self {
@@ -418,7 +421,7 @@ impl RefreshMode {
     /// Returns the effective refresh interval in milliseconds (`None` for Manual).
     pub fn interval_ms(self) -> Option<u64> {
         match self {
-            Self::Auto => Some(7_000),
+            Self::Auto => Some(Self::AUTO_INTERVAL_MS),
             Self::Fixed10s => Some(10_000),
             Self::Fixed5s => Some(5_000),
             Self::Manual => None,

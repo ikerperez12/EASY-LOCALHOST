@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -65,6 +66,14 @@ pub struct DockerPortMapping {
 /// Hexagonal boundary for enumerating processes, building trees, and safely closing trees.
 pub trait ProcessProvider: Send + Sync {
     fn list_processes(&self) -> EasyResult<Vec<RawProcessInfo>>;
+
+    /// Gets a single snapshot containing only processes whose PIDs were requested.
+    fn list_processes_by_pid(&self, pids: &HashSet<u32>) -> EasyResult<Vec<RawProcessInfo>> {
+        let mut processes = self.list_processes()?;
+        processes.retain(|process| pids.contains(&process.identity.pid));
+        Ok(processes)
+    }
+
     fn get_process(&self, identity: ProcessIdentity) -> EasyResult<Option<RawProcessInfo>>;
     fn build_process_tree(&self, root: ProcessIdentity) -> EasyResult<Option<ProcessNode>>;
     fn execute_close_plan(

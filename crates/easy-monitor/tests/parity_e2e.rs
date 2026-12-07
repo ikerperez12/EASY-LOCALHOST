@@ -1531,11 +1531,12 @@ import json
 import utils
 from actions import open_in_browser, open_in_folder, kill_process_tree
 from models import PortInfo, PortStatus
-from app import _group_path, _group_title, _port_sort_key
+from app import EasyLocalhostApp
 
 assert utils.APP_NAME == "Easy Localhost"
 assert utils.APP_DISPLAY_NAME == "Easy Localhost"
 assert utils.APP_EXE_NAME == "EasyLocalhost.exe"
+assert utils.APP_AUTHOR == "Iker"
 assert utils.DEFAULT_SCAN_INTERVAL == 7000
 assert utils.HEALTH_CHECK_TIMEOUT == 0.45
 assert utils.MAX_CONCURRENT_CHECKS == 24
@@ -1551,40 +1552,61 @@ sample = [
     PortInfo(9000, 4, "stale.exe", "", "C:\\dev\\alpha", "alpha", PortStatus.ZOMBIE, project_root="C:\\dev\\alpha"),
     PortInfo(9001, 5, "[Access Denied]", "", "", "Unknown", PortStatus.UNKNOWN),
 ]
-ordered = sorted(sample, key=_port_sort_key)
+groups = EasyLocalhostApp._group_ports(None, sample)
 print(json.dumps({
     "app_name": utils.APP_NAME,
-    "ordered_ports": [p.port for p in ordered],
-    "group_titles": [_group_title(p, _group_path(p)) for p in ordered],
+    "groups": [[g.key, g.title, g.path, [p.port for p in g.ports]] for g in groups],
 }))
 "#;
     let py_meta = run_python_json(py_script, &serde_json::json!({}));
     assert_eq!(py_meta["app_name"], "Easy Localhost");
-    assert_eq!(
-        py_meta["ordered_ports"],
-        serde_json::json!([3000, 5173, 8000, 9000, 9001])
-    );
 
-    // Verify Rust PortStatus priority ordering matches PAR-PRES-04 (`Active < Listening < Zombie < Unknown`)
-    let rank = |status: PortStatus| -> u8 {
-        match status {
-            PortStatus::Active => 0,
-            PortStatus::Listening => 1,
-            PortStatus::Zombie => 2,
-            PortStatus::Unknown => 3,
-        }
-    };
     let id = ProcessIdentity::new(1, 100).unwrap();
-    let mut rust_sample = [
-        PortInfo::new(8000, id, "python.exe", PortStatus::Listening),
-        PortInfo::new(5173, id, "node.exe", PortStatus::Active),
-        PortInfo::new(3000, id, "node.exe", PortStatus::Active),
-        PortInfo::new(9000, id, "stale.exe", PortStatus::Zombie),
+    let port = |number, process, status, root, name| {
+        let mut info = PortInfo::new(number, id, process, status);
+        info.project_root = String::from(root);
+        info.project_name = String::from(name);
+        info
+    };
+    let rust_sample = [
+        port(
+            8000,
+            "python.exe",
+            PortStatus::Listening,
+            r"C:\dev\beta",
+            "beta",
+        ),
+        port(
+            5173,
+            "node.exe",
+            PortStatus::Active,
+            r"C:\dev\alpha",
+            "alpha",
+        ),
+        port(
+            3000,
+            "node.exe",
+            PortStatus::Active,
+            r"C:\dev\alpha",
+            "alpha",
+        ),
+        port(
+            9000,
+            "stale.exe",
+            PortStatus::Zombie,
+            r"C:\dev\alpha",
+            "alpha",
+        ),
         PortInfo::new(9001, id, "[Access Denied]", PortStatus::Unknown),
     ];
-    rust_sample.sort_by_key(|p| (rank(p.status), p.process_name.to_ascii_lowercase(), p.port));
-    let rust_ports: Vec<u16> = rust_sample.iter().map(|p| p.port).collect();
-    assert_eq!(rust_ports, vec![3000, 5173, 8000, 9000, 9001]);
+    let groups: Vec<_> = easy_ui::build_port_groups(&rust_sample)
+        .into_iter()
+        .map(|group| {
+            let ports: Vec<_> = group.rows.iter().map(|row| row.port.port).collect();
+            serde_json::json!([group.key, group.title, group.path, ports])
+        })
+        .collect();
+    assert_eq!(py_meta["groups"], Value::Array(groups));
 
     // PAR-ACT-01: port 0 rejected cleanly via EasyError::InvalidPort in WindowsNetworkProvider
     let net = WindowsNetworkProvider::new();
@@ -1596,19 +1618,33 @@ print(json.dumps({
     insta::assert_json_snapshot!(py_meta, @r#"
     {
       "app_name": "Easy Localhost",
-      "group_titles": [
-        "alpha",
-        "alpha",
-        "beta",
-        "alpha",
-        "[Access Denied]"
-      ],
-      "ordered_ports": [
-        3000,
-        5173,
-        8000,
-        9000,
-        9001
+      "groups": [
+        [
+          "c:\\dev\\alpha",
+          "alpha",
+          "C:\\dev\\alpha",
+          [
+            3000,
+            5173,
+            9000
+          ]
+        ],
+        [
+          "unresolved:[access denied]",
+          "[Access Denied]",
+          "",
+          [
+            9001
+          ]
+        ],
+        [
+          "c:\\dev\\beta",
+          "beta",
+          "C:\\dev\\beta",
+          [
+            8000
+          ]
+        ]
       ]
     }
     "#);

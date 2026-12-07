@@ -21,6 +21,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 criterion = "0.8"
+easy-ui.workspace = true
 easy-windows.workspace = true
 insta = { version = "1", features = ["json"] }
 tempfile.workspace = true

@@ -182,8 +182,9 @@ impl LocalhostScanner {
         let proc_list = match snapshot {
             Some(snapshot) => snapshot,
             None => {
+                let listener_pids = deduped.iter().map(|&(_, pid, _)| pid).collect();
                 owned_processes = processes
-                    .list_processes()
+                    .list_processes_by_pid(&listener_pids)
                     .map_err(LocalhostError::ProcessScan)?;
                 &owned_processes
             }

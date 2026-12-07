@@ -1071,6 +1071,7 @@ dependencies = [
  "easy-core",
  "easy-localhost",
  "easy-sessions",
+ "easy-ui",
  "easy-windows",
  "insta",
  "serde",

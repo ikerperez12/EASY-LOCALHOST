@@ -30,31 +30,44 @@ use crate::runtime::{BackendProviders, SharedEngineState, UiEventSender};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Abstracts desktop shell launches (`explorer.exe`) so UI commands stay safe and testable.
+/// Abstracts desktop launches so UI commands stay safe and testable.
 pub trait ShellLauncher: Send + Sync {
     fn open_loopback_url(&self, url: &str) -> AppResult<()>;
     fn open_local_directory(&self, dir: &Path) -> AppResult<()>;
 }
 
-/// Production Windows shell launcher invoking `explorer.exe` directly without `cmd.exe`.
+/// Production Windows launcher for Chrome and Explorer.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsShellLauncher;
 
 impl ShellLauncher for WindowsShellLauncher {
     fn open_loopback_url(&self, url: &str) -> AppResult<()> {
         let validated = validate_loopback_url_string(url)?;
-        spawn_explorer_target(&validated)
+        let install_roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from);
+        let browser = find_chrome(install_roots).unwrap_or_else(|| PathBuf::from("explorer.exe"));
+        spawn_desktop_target(&browser, &validated)
     }
 
     fn open_local_directory(&self, dir: &Path) -> AppResult<()> {
         let validated = validate_local_folder_target(dir)?;
         let arg = validated.to_string_lossy().into_owned();
-        spawn_explorer_target(&arg)
+        spawn_desktop_target(Path::new("explorer.exe"), &arg)
     }
 }
 
-fn spawn_explorer_target(target: &str) -> AppResult<()> {
-    Command::new("explorer.exe")
+pub(crate) fn find_chrome(install_roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    install_roots
+        .into_iter()
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join(r"Google\Chrome\Application\chrome.exe"))
+        .find(|candidate| candidate.is_file())
+}
+
+fn spawn_desktop_target(program: &Path, target: &str) -> AppResult<()> {
+    Command::new(program)
         .arg(target)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -62,7 +75,7 @@ fn spawn_explorer_target(target: &str) -> AppResult<()> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|source| AppError::Io {
-            context: format!("launching explorer.exe for '{target}'"),
+            context: format!("launching '{}' for '{target}'", program.display()),
             path: None,
             source,
         })?;

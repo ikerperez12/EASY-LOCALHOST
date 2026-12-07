@@ -116,19 +116,11 @@ impl RemoteUnicodeSlice {
 
 impl ProcessProvider for WindowsProcessProvider {
     fn list_processes(&self) -> EasyResult<Vec<RawProcessInfo>> {
-        let snapshot_entries = enumerate_snapshot_entries()?;
-        let hwnd_pids = collect_top_level_hwnd_pids();
+        inspect_process_snapshot(None)
+    }
 
-        let mut results = Vec::with_capacity(snapshot_entries.len());
-        for entry in snapshot_entries {
-            if entry.pid == 0 {
-                continue;
-            }
-            if let Some(info) = inspect_process_entry(&entry, hwnd_pids.contains(&entry.pid))? {
-                results.push(info);
-            }
-        }
-        Ok(results)
+    fn list_processes_by_pid(&self, pids: &HashSet<u32>) -> EasyResult<Vec<RawProcessInfo>> {
+        inspect_process_snapshot(Some(pids))
     }
 
     fn get_process(&self, identity: ProcessIdentity) -> EasyResult<Option<RawProcessInfo>> {
@@ -164,6 +156,22 @@ impl ProcessProvider for WindowsProcessProvider {
     ) -> EasyResult<TreeCloseResult> {
         execute_close_plan_impl(plan, allowlist)
     }
+}
+
+fn inspect_process_snapshot(pids: Option<&HashSet<u32>>) -> EasyResult<Vec<RawProcessInfo>> {
+    let mut entries = enumerate_snapshot_entries()?;
+    entries.retain(|entry| entry.pid != 0 && pids.is_none_or(|pids| pids.contains(&entry.pid)));
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hwnd_pids = collect_top_level_hwnd_pids();
+    let mut results = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if let Some(info) = inspect_process_entry(&entry, hwnd_pids.contains(&entry.pid))? {
+            results.push(info);
+        }
+    }
+    Ok(results)
 }
 
 /// Pure tree-building routine extracted so cycle and PID-reuse guards can be unit-tested cleanly.
@@ -1643,6 +1651,12 @@ mod tests {
 
         let single = provider.get_process(current.identity).unwrap().unwrap();
         assert_eq!(single.identity, current.identity);
+
+        let listener_processes = provider
+            .list_processes_by_pid(&HashSet::from([pid]))
+            .unwrap();
+        assert_eq!(listener_processes.len(), 1);
+        assert_eq!(listener_processes[0].identity, current.identity);
 
         // Wrong creation_time must return None (anti-PID-reuse protection).
         let wrong =
