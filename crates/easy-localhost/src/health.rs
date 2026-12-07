@@ -16,8 +16,10 @@ use easy_core::{
 
 use crate::errors::{LocalhostError, LocalhostResult};
 
-/// Default maximum concurrent loopback health probes.
-pub const DEFAULT_MAX_CONCURRENCY: usize = 8;
+/// Default maximum concurrent loopback health probes, matching the v3.0.4 scan budget.
+pub const DEFAULT_MAX_CONCURRENCY: usize = 24;
+
+const DEFAULT_PROBE_TIMEOUT_MS: u64 = 450;
 
 /// Strict upper bound (in milliseconds) for any loopback health probe.
 pub const MAX_PROBE_TIMEOUT_MS: u64 = 800;
@@ -34,7 +36,7 @@ impl Default for HealthCheckerConfig {
     fn default() -> Self {
         Self {
             max_concurrency: DEFAULT_MAX_CONCURRENCY,
-            probe_timeout: Duration::from_millis(MAX_PROBE_TIMEOUT_MS),
+            probe_timeout: Duration::from_millis(DEFAULT_PROBE_TIMEOUT_MS),
             user_agent: format!("EasyLocalhost/{} HealthCheck", env!("CARGO_PKG_VERSION")),
         }
     }
@@ -83,7 +85,7 @@ impl Default for AsyncHealthChecker {
 }
 
 impl AsyncHealthChecker {
-    /// Creates an [`AsyncHealthChecker`] with default concurrency (8) and strict 800 ms timeout.
+    /// Creates an [`AsyncHealthChecker`] with up to 24 concurrent probes and a 450 ms deadline.
     pub fn new() -> Self {
         Self {
             config: HealthCheckerConfig::default(),

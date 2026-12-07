@@ -544,6 +544,7 @@ mod tests {
         let server_pipe =
             unsafe { OwnedHandle::from_raw(server_raw, "test_pipe", "CreateNamedPipeW") }.unwrap();
 
+        let (client_finished_tx, client_finished_rx) = std::sync::mpsc::channel::<()>();
         let server_thread = std::thread::spawn(move || {
             // SAFETY: Wait for client connection on `server_pipe`.
             let connected =
@@ -580,7 +581,10 @@ mod tests {
                     core::ptr::null_mut(),
                 )
             };
-            // SAFETY: Disconnect test server pipe cleanly.
+            // Windows discards unread bytes on disconnect.
+            // Keep the fixture open until the client returns.
+            let _ = client_finished_rx.recv_timeout(Duration::from_secs(2));
+            // SAFETY: Disconnect the owned test server pipe.
             unsafe {
                 let _ = DisconnectNamedPipe(server_pipe.as_raw());
             }
@@ -588,7 +592,10 @@ mod tests {
 
         let client = WindowsDockerClient::with_pipe_and_timeout(&pipe_name, 180);
         assert!(client.is_available());
-        let mappings = client.list_port_mappings().unwrap();
+        let mappings = client.list_port_mappings();
+        let _ = client_finished_tx.send(());
+        server_thread.join().unwrap();
+        let mappings = mappings.unwrap();
         assert_eq!(mappings.len(), 1);
         assert_eq!(mappings[0].container_name, "api-web");
         assert_eq!(mappings[0].compose_project.as_deref(), Some("my-stack"));
@@ -596,8 +603,6 @@ mod tests {
         assert_eq!(mappings[0].host_port, 8080);
         assert_eq!(mappings[0].container_port, 3000);
         assert_eq!(mappings[0].protocol, Protocol::Tcp);
-
-        let _ = server_thread.join();
     }
 
     #[test]
