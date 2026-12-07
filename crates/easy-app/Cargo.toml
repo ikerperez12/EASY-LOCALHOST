@@ -16,9 +16,26 @@ name = "workspace_smoke"
 path = "../../tests/workspace_smoke.rs"
 
 [dependencies]
+chrono.workspace = true
+directories = "6.0"
 easy-core.workspace = true
+easy-localhost.workspace = true
 easy-monitor.workspace = true
+easy-sessions.workspace = true
 easy-ui.workspace = true
 easy-windows.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
 tracing.workspace = true
+tracing-appender = "0.2"
 tracing-subscriber.workspace = true
+
+[build-dependencies]
+embed-manifest = "1.5.1"
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile.workspace = true
