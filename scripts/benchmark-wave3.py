@@ -7,6 +7,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import queue
 import socket
 import statistics
 import subprocess
@@ -26,6 +27,47 @@ from controller import LocalhostController
 result = LocalhostController().refresh()
 print(json.dumps({"elapsed_ms": result.elapsed_ms, "port_count": len(result.ports)}))
 """
+PYTHON_ISOLATED = """
+import json
+import sys
+import psutil
+from controller import LocalhostController
+
+pid, trials = map(int, sys.argv[1:])
+connections = psutil.net_connections
+psutil.net_connections = lambda **kwargs: (
+    [item for item in connections(**kwargs) if item.pid == pid] if pid else []
+)
+controller = LocalhostController()
+controller.refresh()
+samples = []
+for _ in range(trials):
+    result = controller.refresh()
+    samples.append((result.elapsed_ms, len(result.ports)))
+print(json.dumps(samples))
+"""
+RENDER_MARKER = "EASY_LOCALHOST_FIRST_SCAN_PAINT"
+PYTHON_RENDER = f"""
+from app import EasyLocalhostApp
+
+class BenchApp(EasyLocalhostApp):
+    paint_scheduled = False
+
+    def _render_group_batch(self, groups, start_index, restore_scroll):
+        super()._render_group_batch(groups, start_index, restore_scroll)
+        if self.app_state.total_scans and not self.render_job and not self.paint_scheduled:
+            self.paint_scheduled = True
+            self.after_idle(lambda: print("{RENDER_MARKER}", flush=True))
+
+BenchApp().mainloop()
+"""
+SCENARIOS = {
+    "ambient": (0, 0, 0, 0),
+    "8_listeners": (6, 2, 0, 0),
+    "50_steady": (40, 10, 0, 0),
+    "50_with_timeouts": (40, 0, 10, 0),
+    "50_with_churn": (40, 10, 0, 4),
+}
 
 
 def describe(samples):
@@ -111,15 +153,8 @@ def scans(env, trials, compare_rust_dir):
         commands["previous_rust"] = [
             compare_rust_dir / "easy-localhost.exe", "projects", "scan", "--json"
         ]
-    scenarios = {
-        "ambient": (0, 0, 0, 0),
-        "8_listeners": (6, 2, 0, 0),
-        "50_steady": (40, 10, 0, 0),
-        "50_with_timeouts": (40, 0, 10, 0),
-        "50_with_churn": (40, 10, 0, 4),
-    }
     results = {}
-    for label, loads in scenarios.items():
+    for label, loads in SCENARIOS.items():
         rows = {version: [] for version in commands}
         with workload(*loads) as counters:
             for trial in range(trials):
@@ -148,6 +183,70 @@ def scans(env, trials, compare_rust_dir):
     return results
 
 
+def isolated_scans(env, trials):
+    runner = RELEASE / "examples" / "isolated_scan.exe"
+    commands = {"v3": [sys.executable, "-c", PYTHON_ISOLATED], "v4": [runner]}
+    results = {}
+    for index, (label, loads) in enumerate(SCENARIOS.items()):
+        pid = os.getpid() if any(loads) else 0
+        with workload(*loads) as counters:
+            rows = {}
+            for version in trial_order(commands, index):
+                result = subprocess.run(
+                    [*commands[version], str(pid), str(trials)],
+                    cwd=ROOT, env=env, check=True, capture_output=True, timeout=max(30, trials * 3),
+                )
+                rows[version] = json.loads(result.stdout)
+        results[label] = {
+            version: {
+                "scan_ms": describe([row[0] for row in samples]),
+                "ports_min_max": [min(row[1] for row in samples), max(row[1] for row in samples)],
+            }
+            for version, samples in rows.items()
+        }
+        results[label]["churn_total"] = sum(counters)
+    return results
+
+
+def first_render_sample(command, env):
+    started = time.perf_counter()
+    with subprocess.Popen(
+        command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    ) as child:
+        rendered = queue.Queue()
+
+        def watch_output():
+            for line in child.stdout:
+                if line.strip() == RENDER_MARKER:
+                    rendered.put(time.perf_counter())
+                    return
+            rendered.put(None)
+
+        reader = threading.Thread(target=watch_output)
+        reader.start()
+        try:
+            painted = rendered.get(timeout=25)
+            if painted is None:
+                raise RuntimeError(f"No first scan paint marker from {command[0]}")
+            return (painted - started) * 1000
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=10)
+            reader.join()
+
+
+def first_render(env, trials, rust_exe):
+    commands = {"v3": [sys.executable, "-c", PYTHON_RENDER], "v4": [rust_exe]}
+    samples = {version: [] for version in commands}
+    with workload(*SCENARIOS["8_listeners"]):
+        for trial in range(trials):
+            for version in trial_order(commands, trial):
+                samples[version].append(first_render_sample(commands[version], env))
+    return {version: describe(rows) for version, rows in samples.items()}
+
+
 def visible_window(pid):
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -172,7 +271,7 @@ def visible_window(pid):
     return found
 
 
-def gui_sample(command, env):
+def gui_sample(command, env, settle_seconds, cpu_seconds):
     started = time.perf_counter()
     with subprocess.Popen(
         command,
@@ -190,10 +289,10 @@ def gui_sample(command, env):
                 time.sleep(0.01)
             startup_ms = (time.perf_counter() - started) * 1000
             process = psutil.Process(child.pid)
-            time.sleep(4)
+            time.sleep(settle_seconds)
             memory = process.memory_info()
             uss = process.memory_full_info().uss
-            one_core_percent = process.cpu_percent(interval=7.0)
+            one_core_percent = process.cpu_percent(interval=cpu_seconds)
             mib = 1024**2
             return (startup_ms, uss / mib, memory.private / mib, memory.rss / mib, one_core_percent)
         finally:
@@ -202,7 +301,7 @@ def gui_sample(command, env):
                 child.wait(timeout=10)
 
 
-def desktop(env, trials, compare_rust_dir):
+def desktop(env, trials, compare_rust_dir, settle_seconds, cpu_seconds):
     commands = {
         "v3": [sys.executable, ROOT / "src" / "main.py"],
         "v4": [RELEASE / "EasyLocalhost.exe"],
@@ -212,7 +311,7 @@ def desktop(env, trials, compare_rust_dir):
     samples = {version: [] for version in commands}
     for trial in range(trials):
         for version in trial_order(commands, trial):
-            samples[version].append(gui_sample(commands[version], env))
+            samples[version].append(gui_sample(commands[version], env, settle_seconds, cpu_seconds))
     names = ("visible_ms", "uss_mib", "private_mib", "rss_mib", "cpu_one_core_percent")
     return {
         version: {metric: describe([row[i] for row in rows]) for i, metric in enumerate(names)}
@@ -224,10 +323,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scan-trials", type=int, default=12)
     parser.add_argument("--gui-trials", type=int, default=3)
+    parser.add_argument("--gui-settle-seconds", type=int, default=4)
+    parser.add_argument("--gui-cpu-seconds", type=int, default=7)
+    parser.add_argument("--isolated-trials", type=int, default=0)
+    parser.add_argument("--render-trials", type=int, default=0)
+    parser.add_argument(
+        "--render-rust-exe", type=Path,
+        default=ROOT / "target" / "benchmark-render" / "release" / "EasyLocalhost.exe",
+    )
     parser.add_argument("--compare-rust-dir", type=Path, help="directory with an earlier release build")
     args = parser.parse_args()
-    if args.scan_trials < 0 or args.gui_trials < 0 or not (args.scan_trials or args.gui_trials):
+    trials = (args.scan_trials, args.gui_trials, args.isolated_trials, args.render_trials)
+    if min(trials) < 0 or max(trials) == 0:
         parser.error("trial counts must be non-negative and at least one must be positive")
+    if args.gui_settle_seconds < 0 or args.gui_cpu_seconds < 1:
+        parser.error("GUI settle time must be non-negative and CPU sampling time must be positive")
     compare_rust_dir = args.compare_rust_dir
     if compare_rust_dir:
         compare_rust_dir = compare_rust_dir.resolve()
@@ -245,7 +355,13 @@ def main():
         if args.scan_trials:
             results["scans"] = scans(env, args.scan_trials, compare_rust_dir)
         if args.gui_trials:
-            results["desktop"] = desktop(env, args.gui_trials, compare_rust_dir)
+            results["desktop"] = desktop(
+                env, args.gui_trials, compare_rust_dir, args.gui_settle_seconds, args.gui_cpu_seconds,
+            )
+        if args.isolated_trials:
+            results["isolated"] = isolated_scans(env, args.isolated_trials)
+        if args.render_trials:
+            results["first_render_ms"] = first_render(env, args.render_trials, args.render_rust_exe.resolve())
         print(json.dumps(results, indent=2))
 
 

@@ -37,7 +37,7 @@ The churn workers completed 30,748 open/listen/close cycles across both implemen
 | RSS (MiB) | 66.24 / 67.24 | 95.23 / 95.31 |
 | CPU during visible auto-refresh (% of one logical core) | 6.2 / 7.5 | 4.9 / 5.1 |
 
-The Rust desktop reached a visible window about 42% sooner at p50 and used more memory on all three counters. The CPU sample reflects different default scan schedules. At the end of Wave 3, scan latency and desktop memory both remained open for M4. This run measures full-host fresh scans and first window visibility. Warm isolated scan percentiles and the first rendered scan remain separate measurements for a full replication of the baseline.
+The Rust desktop reached a visible window about 42% sooner at p50 and used more memory on all three counters. The CPU sample reflects different default scan schedules. At the end of Wave 3, scan latency and desktop memory both remained open for M4. This run measures full-host fresh scans and first window visibility.
 
 ## Criterion component timings
 
@@ -84,6 +84,65 @@ The churn workers completed 29,148 cycles across all three versions. The follow-
 | RSS (MiB) | 67.96 / 68.70 | 97.37 / 97.40 | 92.93 / 93.10 |
 | CPU during visible auto-refresh (% of one logical core) | 6.5 / 6.5 | 4.5 / 4.9 | 4.0 / 5.0 |
 
-The follow-up lowered all three median memory counters by about 4–5 MiB from Wave 3. Python still uses less desktop memory. The follow-up showed a visible window sooner than Python and later than the previous Rust build in this three-launch sample. The live-host scan comparison supports the latency improvement. Desktop memory, warm isolated scans, and timing through the first rendered scan remain open for full M4 performance sign-off.
+The follow-up lowered all three median memory counters by about 4–5 MiB from Wave 3. Python still used less desktop memory. The follow-up showed a visible window sooner than Python and later than the previous Rust build in this three-launch sample. The live-host scan comparison supports the latency improvement.
 
 The follow-up Criterion run estimated 1.53 ms for cold project resolution across eight fixture repositories. One desktop working-set sample attributed 12.05 MiB of resident image pages to the NVIDIA OpenGL driver modules loaded by Rust. The paired desktop table measures the whole process. [Win32 working-set API](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-queryworkingset)
+
+## Listener-scoped process inspection and first render
+
+The final scan build batches Win32 process inspection by the PIDs in the listener table. The desktop reuses its existing process snapshot. The final desktop build uses the same visible Auto interval as v3.0.4 at 7 seconds. This run used 51 ambient listeners and nine fresh scans per version and workload.
+
+```powershell
+cargo build --release --locked
+cargo build -p easy-cli --example isolated_scan --release --locked
+cargo build -p easy-app --release --locked --features benchmark-render --target-dir target/benchmark-render
+python scripts/benchmark-wave3.py --scan-trials 9 --gui-trials 3 --isolated-trials 25 --render-trials 3
+```
+
+| Workload | Ports seen | Python v3.0.4 p50 / p95 (ms) | Rust v4.0.0 p50 / p95 (ms) |
+|---|---:|---:|---:|
+| Ambient only | 51 | 652.9 / 677.9 | 512.0 / 541.8 |
+| 8 listeners | 59 | 657.9 / 734.7 | 512.0 / 518.0 |
+| 50 steady listeners | 101 | 685.8 / 700.6 | 514.0 / 544.0 |
+| 50 listeners, 10 silent | 101 | 702.3 / 718.3 | 531.0 / 537.2 |
+| 50 listeners with churn | 101–105 | 752.5 / 762.2 | 534.0 / 550.6 |
+
+The churn workers completed 18,645 cycles. The median internal scan was 29% lower with 50 listeners and churn. Median process wall time including startup was 548.8 ms in Rust and 928.6 ms in Python.
+
+The isolated comparison reuses each pipeline for 25 timed scans after one priming scan. Both versions read the OS socket table with active fixtures and keep only rows owned by the fixture process. The empty case supplies no rows to either pipeline. Churn workers completed 37,481 cycles, with 50–54 fixture ports seen across both versions.
+
+| Warm workload | Python v3.0.4 p50 / p95 (ms) | Rust v4.0.0 p50 / p95 (ms) |
+|---|---:|---:|
+| Empty input | <0.01 / <0.01 | <0.01 / <0.01 |
+| 8 listeners | 72.3 / 83.7 | 18.3 / 22.9 |
+| 50 steady listeners | 100.5 / 110.0 | 32.8 / 34.0 |
+| 50 listeners, 10 silent | 554.2 / 565.4 | 478.3 / 483.7 |
+| 50 listeners with churn | 608.5 / 632.6 | 487.2 / 502.4 |
+
+The first-render samples include eight fixture listeners plus the host's ambient load. The Python timestamp comes from Tk's idle callback after rendering the last localhost group batch. The Rust timestamp comes from the OpenGL paint callback for the first frame with nonempty scan results. Both record application rendering milestones. Windows compositor presentation is outside this timing. The Rust marker is enabled only in the benchmark build.
+
+| Desktop metric | Python v3.0.4 p50 / p95 | Rust v4.0.0 p50 / p95 |
+|---|---:|---:|
+| Time to visible window (ms) | 857.7 / 966.4 | 442.4 / 625.3 |
+| Time to first rendered scan (ms) | 3414.4 / 3613.4 | 647.0 / 930.6 |
+| USS at four seconds (MiB) | 43.24 / 43.75 | 60.38 / 61.39 |
+| Private Bytes at four seconds (MiB) | 47.12 / 47.45 | 94.66 / 95.22 |
+| RSS at four seconds (MiB) | 67.27 / 68.06 | 96.03 / 97.02 |
+| CPU during a seven-second Auto window (% of one logical core) | 6.9 / 10.1 | 8.9 / 24.8 |
+
+The desktop figures use three launches per version. The median first rendered scan was 81% faster in Rust. This run verifies the scan and startup improvements and still shows higher desktop memory on all three counters.
+
+A separate three-launch run sampled memory eight seconds after the window appeared and averaged CPU over the subsequent 21 seconds. The longer window includes roughly three Auto refresh intervals. The short and long samples show different CPU results. Both show higher Rust desktop memory.
+
+```powershell
+python scripts/benchmark-wave3.py --scan-trials 0 --gui-trials 3 --gui-settle-seconds 8 --gui-cpu-seconds 21
+```
+
+| Desktop metric | Python v3.0.4 p50 / p95 | Rust v4.0.0 p50 / p95 |
+|---|---:|---:|
+| USS at eight seconds (MiB) | 42.12 / 47.08 | 60.16 / 60.90 |
+| Private Bytes at eight seconds (MiB) | 46.59 / 50.50 | 93.62 / 94.12 |
+| RSS at eight seconds (MiB) | 66.59 / 71.47 | 95.83 / 96.58 |
+| CPU during a 21-second Auto window (% of one logical core) | 3.9 / 5.5 | 1.0 / 1.0 |
+
+Desktop memory remains above the v3.0.4 comparison on USS, Private Bytes, and RSS. The longer CPU run favors Rust. The acceptance criteria also require the remaining behavioral and visual checks in the [parity checklist](parity-checklist-v3.0.4.md).

@@ -9,6 +9,7 @@ description = "Native Graphite/Lime desktop GUI (eframe/egui) and system tray in
 
 [features]
 default = []
+benchmark-render = []
 wgpu-fallback = ["eframe/wgpu"]
 
 [dependencies]

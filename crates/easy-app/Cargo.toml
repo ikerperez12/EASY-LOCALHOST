@@ -7,6 +7,9 @@ rust-version.workspace = true
 repository.workspace = true
 description = "EASY-LOCALHOST v4.x Windows desktop application entrypoint."
 
+[features]
+benchmark-render = ["easy-ui/benchmark-render"]
+
 [[bin]]
 name = "EasyLocalhost"
 path = "src/main.rs"

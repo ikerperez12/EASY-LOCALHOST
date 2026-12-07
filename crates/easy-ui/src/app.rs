@@ -37,6 +37,8 @@ pub struct EasyLocalhostUiApp {
     last_applied_layout: WindowLayoutMode,
     docked_on_startup: bool,
     sampling_visible: bool,
+    #[cfg(feature = "benchmark-render")]
+    first_scan_painted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl EasyLocalhostUiApp {
@@ -83,6 +85,8 @@ impl EasyLocalhostUiApp {
             last_applied_layout,
             docked_on_startup: false,
             sampling_visible: true,
+            #[cfg(feature = "benchmark-render")]
+            first_scan_painted: Arc::default(),
         }
     }
 
@@ -477,6 +481,25 @@ impl eframe::App for EasyLocalhostUiApp {
 
         views::localhost::render_close_preview_modal(&ctx, &mut self.state, &self.sink);
         views::cleanup::render_cleanup_dry_run_modal(&ctx, &mut self.state, &self.sink);
+
+        #[cfg(feature = "benchmark-render")]
+        if !self.state.snapshot.ports.is_empty()
+            && !self
+                .first_scan_painted
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            use std::sync::atomic::Ordering;
+
+            let painted = Arc::clone(&self.first_scan_painted);
+            ctx.debug_painter().add(egui::PaintCallback {
+                rect: ui.max_rect(),
+                callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |_, _| {
+                    if !painted.swap(true, Ordering::Relaxed) {
+                        println!("EASY_LOCALHOST_FIRST_SCAN_PAINT");
+                    }
+                })),
+            });
+        }
     }
 }
 
