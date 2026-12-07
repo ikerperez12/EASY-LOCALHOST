@@ -20,5 +20,12 @@ tokio-util = { version = "0.7", default-features = false }
 tracing.workspace = true
 
 [dev-dependencies]
+criterion = "0.8"
+easy-windows = { path = "../easy-windows" }
+insta = { version = "1", features = ["json"] }
 tempfile.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "test-util"] }
+
+[[bench]]
+name = "localhost_bench"
+harness = false
