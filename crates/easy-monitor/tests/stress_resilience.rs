@@ -73,7 +73,8 @@ impl MutableClock {
 
     fn advance_secs(&self, secs: u64) {
         self.epoch_secs.fetch_add(secs, Ordering::SeqCst);
-        self.mono_ms.fetch_add(secs.saturating_mul(1_000), Ordering::SeqCst);
+        self.mono_ms
+            .fetch_add(secs.saturating_mul(1_000), Ordering::SeqCst);
     }
 }
 
@@ -150,6 +151,10 @@ impl NetworkProvider for MockNetwork {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each fixture declares its process attributes"
+)]
 fn mk_proc(
     pid: u32,
     creation_time: u64,
@@ -252,7 +257,13 @@ async fn scenario_1_fifty_simultaneous_localhost_listeners_scanned_and_probed() 
 
     let started = Instant::now();
     let output = pipeline
-        .run_async(&win_procs, &scoped_net, None, &clock, &CancellationToken::new())
+        .run_async(
+            &win_procs,
+            &scoped_net,
+            None,
+            &clock,
+            &CancellationToken::new(),
+        )
         .await
         .expect("50-port pipeline run");
     let elapsed = started.elapsed();
@@ -335,7 +346,11 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
     let node_repo = tmp.path().join("admin-portal");
     let nm_bin = node_repo.join("node_modules").join("vite").join("bin");
     fs::create_dir_all(&nm_bin).unwrap();
-    fs::write(node_repo.join("package.json"), r#"{"name": "admin-portal"}"#).unwrap();
+    fs::write(
+        node_repo.join("package.json"),
+        r#"{"name": "admin-portal"}"#,
+    )
+    .unwrap();
     let vite_js = nm_bin.join("vite.js");
     fs::write(&vite_js, "").unwrap();
 
@@ -353,7 +368,10 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
             "node.exe",
             Some(Path::new(r"C:\Program Files\nodejs\node.exe")),
             Some(&mono_root),
-            vec!["node.exe".to_string(), script.to_string_lossy().into_owned()],
+            vec![
+                "node.exe".to_string(),
+                script.to_string_lossy().into_owned(),
+            ],
         ));
         sockets.push(RawListeningSocket {
             protocol: Protocol::Tcp,
@@ -376,7 +394,10 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
             "python.exe",
             Some(Path::new(r"C:\Python\python.exe")),
             Some(&py_repo),
-            vec!["python.exe".to_string(), py_entry.to_string_lossy().into_owned()],
+            vec![
+                "python.exe".to_string(),
+                py_entry.to_string_lossy().into_owned(),
+            ],
         ));
         sockets.push(RawListeningSocket {
             protocol: Protocol::Tcp,
@@ -396,7 +417,10 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
         "node.exe",
         Some(Path::new(r"C:\Program Files\nodejs\node.exe")),
         Some(&node_repo),
-        vec!["node.exe".to_string(), vite_js.to_string_lossy().into_owned()],
+        vec![
+            "node.exe".to_string(),
+            vite_js.to_string_lossy().into_owned(),
+        ],
     ));
     sockets.push(RawListeningSocket {
         protocol: Protocol::Tcp,
@@ -418,9 +442,15 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
         let np = Arc::clone(&net_provider);
         let clk = Arc::clone(&clock);
         handles.push(tokio::spawn(async move {
-            p.run_async(pp.as_ref(), np.as_ref(), None, clk.as_ref(), &CancellationToken::new())
-                .await
-                .unwrap()
+            p.run_async(
+                pp.as_ref(),
+                np.as_ref(),
+                None,
+                clk.as_ref(),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap()
         }));
     }
 
@@ -437,7 +467,10 @@ async fn scenario_2_concurrent_node_and_python_multi_root_and_monorepo_different
         assert_eq!(by_pid[&6001].monorepo_package.as_deref(), Some("@acme/api"));
 
         assert_eq!(by_pid[&6002].project_name, "acme-platform");
-        assert_eq!(by_pid[&6002].monorepo_package.as_deref(), Some("@acme/worker"));
+        assert_eq!(
+            by_pid[&6002].monorepo_package.as_deref(),
+            Some("@acme/worker")
+        );
 
         assert_eq!(by_pid[&6100].project_name, "ml-inference");
         assert_eq!(by_pid[&6100].monorepo_package, None);
@@ -502,7 +535,9 @@ async fn scenario_3_ephemeral_listeners_and_children_dying_mid_scan_cleanly() {
             address_kind: SocketAddressKind::LoopbackV4,
         },
     ]);
-    let ports = scanner.scan(&DisappearingProcessProvider, &net, None).unwrap();
+    let ports = scanner
+        .scan(&DisappearingProcessProvider, &net, None)
+        .unwrap();
     assert_eq!(ports.len(), 1);
     assert_eq!(ports[0].pid(), 7001);
 
@@ -541,7 +576,9 @@ async fn scenario_3_ephemeral_listeners_and_children_dying_mid_scan_cleanly() {
     let win_net = WindowsNetworkProvider::new();
     let win_procs = WindowsProcessProvider::new();
     for _ in 0..10 {
-        let scanned = scanner.scan(&win_procs, &win_net, None).expect("churn scan must succeed");
+        let scanned = scanner
+            .scan(&win_procs, &win_net, None)
+            .expect("churn scan must succeed");
         let _ = scanned.len();
     }
 
@@ -567,8 +604,13 @@ fn scenario_4_protected_access_denied_session0_and_self_pid_remain_protected() {
         .expect("self process must be visible");
 
     // 1. Real WindowsMemoryProvider::trim_working_set refuses self PID
-    let self_trim = win_mem.trim_working_set(self_raw.identity, &allowlist).unwrap();
-    assert!(matches!(self_trim, SmartTrimOutcome::SkippedProtected { .. }));
+    let self_trim = win_mem
+        .trim_working_set(self_raw.identity, &allowlist)
+        .unwrap();
+    assert!(matches!(
+        self_trim,
+        SmartTrimOutcome::SkippedProtected { .. }
+    ));
 
     // 2. Real WindowsProcessProvider::execute_close_plan refuses self PID & lsass.exe
     let self_plan = ClosePlan::new(
@@ -586,7 +628,9 @@ fn scenario_4_protected_access_denied_session0_and_self_pid_remain_protected() {
             ports: Vec::new(),
         }],
     );
-    let close_self = win_procs.execute_close_plan(&self_plan, &allowlist).unwrap();
+    let close_self = win_procs
+        .execute_close_plan(&self_plan, &allowlist)
+        .unwrap();
     assert_eq!(close_self.terminated_count, 0);
     assert_eq!(close_self.skipped_count, 1);
     assert!(matches!(
@@ -595,7 +639,16 @@ fn scenario_4_protected_access_denied_session0_and_self_pid_remain_protected() {
     ));
 
     // 3. OrphanReaper, BackgroundAppManager, and MemoryRecoveryService protect OS / Session 0 / AccessDenied / IDE
-    let mut access_denied = mk_proc(8801, 500, Some(1), Some(1), "secret.exe", None, None, Vec::new());
+    let mut access_denied = mk_proc(
+        8801,
+        500,
+        Some(1),
+        Some(1),
+        "secret.exe",
+        None,
+        None,
+        Vec::new(),
+    );
     access_denied.is_accessible = false;
     access_denied.peb_read_degraded = true;
     access_denied.identity = ProcessIdentity::unverified_pid(8801).unwrap();
@@ -666,15 +719,15 @@ fn scenario_4_protected_access_denied_session0_and_self_pid_remain_protected() {
     );
     let recovery = MemoryRecoveryService::new(allowlist.clone());
 
-    for proc_item in [
-        &self_raw,
-        &access_denied,
-        &session0_svc,
-        &lsass,
-        &defender,
-    ] {
-        let cand =
-            reaper.evaluate_process(proc_item, &snapshot, &registry, &allowlist, &clock, Some(0.0));
+    for proc_item in [self_raw, &access_denied, &session0_svc, &lsass, &defender] {
+        let cand = reaper.evaluate_process(
+            proc_item,
+            &snapshot,
+            &registry,
+            &allowlist,
+            &clock,
+            Some(0.0),
+        );
         assert_eq!(
             cand.state,
             OrphanState::Protected,
@@ -691,7 +744,12 @@ fn scenario_4_protected_access_denied_session0_and_self_pid_remain_protected() {
     }
 
     // Active IDE GUI window is never flagged as an orphan in tick() and is blocked by MemoryRecoveryService
-    let ide_tick = reaper.tick(&[antigravity_ide.clone()], &registry, &allowlist, &clock);
+    let ide_tick = reaper.tick(
+        std::slice::from_ref(&antigravity_ide),
+        &registry,
+        &allowlist,
+        &clock,
+    );
     assert!(ide_tick.is_empty());
     let ide_cand = reaper.evaluate_process(
         &antigravity_ide,
@@ -763,7 +821,9 @@ fn scenario_5_pid_reuse_creation_time_mismatch_aborts_close_and_trim() {
         }],
     );
 
-    let close_res = win_procs.execute_close_plan(&stale_plan, &allowlist).unwrap();
+    let close_res = win_procs
+        .execute_close_plan(&stale_plan, &allowlist)
+        .unwrap();
     assert_eq!(close_res.terminated_count, 0);
     assert_eq!(close_res.skipped_count, 1);
     assert!(matches!(
@@ -880,11 +940,15 @@ fn scenario_6_sleep_wake_clock_gap_preserves_grace_window_and_multi_tick_safety(
 
     // Tick 1 before sleep: parent & explorer alive -> no orphan candidates
     let snap_alive = vec![explorer_proc, parent_proc, child_proc.clone()];
-    assert!(reaper.tick(&snap_alive, &registry, &allowlist, &clock).is_empty());
+    assert!(reaper
+        .tick(&snap_alive, &registry, &allowlist, &clock)
+        .is_empty());
 
     // Simulate 2-hour Windows Sleep/Wake gap with active session still alive
     clock.advance_secs(7_200);
-    assert!(reaper.tick(&snap_alive, &registry, &allowlist, &clock).is_empty());
+    assert!(reaper
+        .tick(&snap_alive, &registry, &allowlist, &clock)
+        .is_empty());
 
     // Now post-wake, parent exits and session ends (`event_detected_at = now_wake`, NOT 3h creation_time)
     let wake_now = clock.now_utc();
@@ -929,24 +993,45 @@ async fn scenario_7_dual_stack_wslrelay_and_disconnected_docker_pipe_under_200ms
 
     let sockets = win_net.list_listening_sockets().unwrap();
     let pid = std::process::id();
-    assert!(sockets
-        .iter()
-        .any(|s| s.pid == pid && s.port == v4_port && s.address_kind == SocketAddressKind::LoopbackV4));
+    assert!(sockets.iter().any(|s| s.pid == pid
+        && s.port == v4_port
+        && s.address_kind == SocketAddressKind::LoopbackV4));
     if let Some(p6) = v6_port {
-        assert!(sockets
-            .iter()
-            .any(|s| s.pid == pid && s.port == p6 && s.address_kind == SocketAddressKind::LoopbackV6));
+        assert!(sockets.iter().any(|s| s.pid == pid
+            && s.port == p6
+            && s.address_kind == SocketAddressKind::LoopbackV6));
     }
     drop(v4);
     drop(v6_opt);
 
     // Dual-stack deduplication + wslrelay.exe + missing/disconnected Docker pipe < 200ms
-    let missing_pipe = format!(r"\\.\pipe\easy-localhost-nonexistent-{}", std::process::id());
+    let missing_pipe = format!(
+        r"\\.\pipe\easy-localhost-nonexistent-{}",
+        std::process::id()
+    );
     let docker_client = WindowsDockerClient::with_pipe_and_timeout(missing_pipe, 150);
 
     let procs = MockProcesses(vec![
-        mk_proc(9101, 100, Some(1), Some(1), "node.exe", None, None, Vec::new()),
-        mk_proc(9102, 101, Some(1), Some(1), "wslrelay.exe", None, None, Vec::new()),
+        mk_proc(
+            9101,
+            100,
+            Some(1),
+            Some(1),
+            "node.exe",
+            None,
+            None,
+            Vec::new(),
+        ),
+        mk_proc(
+            9102,
+            101,
+            Some(1),
+            Some(1),
+            "wslrelay.exe",
+            None,
+            None,
+            Vec::new(),
+        ),
     ]);
     let net = MockNetwork(vec![
         RawListeningSocket {
@@ -1114,13 +1199,24 @@ async fn scenario_8_sustained_200_plus_cycle_loop_bounded_caches_and_stable_memo
         }]);
 
         let out = pipeline
-            .run_async(&procs_mock, &net_mock, None, &clock, &CancellationToken::new())
+            .run_async(
+                &procs_mock,
+                &net_mock,
+                None,
+                &clock,
+                &CancellationToken::new(),
+            )
             .await
             .unwrap();
         assert_eq!(out.ports.len(), 1);
         assert_eq!(out.ports[0].status, PortStatus::Active);
 
-        let _ = reaper.tick(&[proc_info.clone()], &registry, &allowlist, &clock);
+        let _ = reaper.tick(
+            std::slice::from_ref(&proc_info),
+            &registry,
+            &allowlist,
+            &clock,
+        );
         let _ = collector.sample_system(&win_mem).unwrap();
 
         let sid = SessionId::parse(format!("soak-{cycle}")).unwrap();

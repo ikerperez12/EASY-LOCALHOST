@@ -7,8 +7,13 @@ use crate::{parse_cli_args, CliMode};
 #[test]
 fn parses_smoke_mode_and_explicit_rules_directory() {
     let options = parse_cli_args(
-        ["EasyLocalhost", "--smoke-headless", "--rules-dir", "custom rules"]
-            .map(str::to_owned),
+        [
+            "EasyLocalhost",
+            "--smoke-headless",
+            "--rules-dir",
+            "custom rules",
+        ]
+        .map(str::to_owned),
     )
     .unwrap();
     assert_eq!(options.mode, CliMode::SmokeHeadless);

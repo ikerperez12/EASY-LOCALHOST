@@ -14,10 +14,9 @@ use crate::state::{
 };
 use crate::theme::{
     apply_graphite_lime_theme, compute_top_right_position, decode_embedded_icon,
-    embedded_egui_icon_data, pill_badge, styled_button, ButtonVariant, ACCENT, ACCENT_DEEP,
-    BORDER, CANVAS, DANGER, DANGER_DEEP, DEFAULT_COMPACT_SIZE, DEFAULT_EXPANDED_SIZE,
-    MIN_WINDOW_SIZE, SURFACE, SURFACE_ELEVATED, TEXT, TEXT_MUTED, TEXT_SOFT, WARNING,
-    WARNING_DEEP,
+    embedded_egui_icon_data, pill_badge, styled_button, ButtonVariant, ACCENT, ACCENT_DEEP, BORDER,
+    CANVAS, DANGER, DANGER_DEEP, DEFAULT_COMPACT_SIZE, DEFAULT_EXPANDED_SIZE, MIN_WINDOW_SIZE,
+    SURFACE, SURFACE_ELEVATED, TEXT, TEXT_MUTED, TEXT_SOFT, WARNING, WARNING_DEEP,
 };
 use crate::tray::{TrayAction, TrayController};
 use crate::views;
@@ -37,6 +36,7 @@ pub struct EasyLocalhostUiApp {
     last_applied_topmost: bool,
     last_applied_layout: WindowLayoutMode,
     docked_on_startup: bool,
+    sampling_visible: bool,
 }
 
 impl EasyLocalhostUiApp {
@@ -65,13 +65,12 @@ impl EasyLocalhostUiApp {
         let last_applied_topmost = state.app_state.always_on_top;
         let last_applied_layout = state.layout_mode;
 
-        cc.egui_ctx.send_viewport_cmd(ViewportCommand::WindowLevel(
-            if last_applied_topmost {
+        cc.egui_ctx
+            .send_viewport_cmd(ViewportCommand::WindowLevel(if last_applied_topmost {
                 WindowLevel::AlwaysOnTop
             } else {
                 WindowLevel::Normal
-            },
-        ));
+            }));
 
         Self {
             state,
@@ -83,6 +82,7 @@ impl EasyLocalhostUiApp {
             last_applied_topmost,
             last_applied_layout,
             docked_on_startup: false,
+            sampling_visible: true,
         }
     }
 
@@ -168,13 +168,11 @@ impl EasyLocalhostUiApp {
 
         if self.state.app_state.always_on_top != self.last_applied_topmost {
             self.last_applied_topmost = self.state.app_state.always_on_top;
-            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(
-                if self.last_applied_topmost {
-                    WindowLevel::AlwaysOnTop
-                } else {
-                    WindowLevel::Normal
-                },
-            ));
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(if self.last_applied_topmost {
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            }));
         }
 
         if self.state.layout_mode != self.last_applied_layout {
@@ -206,11 +204,22 @@ impl EasyLocalhostUiApp {
                 self.state
                     .set_status("Oculto en la bandeja del sistema.", false);
             }
-        } else if minimized && self.state.hide_to_tray_on_close && self.tray.is_some() {
-            if self.state.window_visible {
-                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-                self.state.window_visible = false;
-            }
+        } else if minimized
+            && self.state.hide_to_tray_on_close
+            && self.tray.is_some()
+            && self.state.window_visible
+        {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.state.window_visible = false;
+        }
+
+        let visible = self.state.window_visible && !minimized;
+        if visible != self.sampling_visible {
+            self.sampling_visible = visible;
+            self.state.dispatch_extended(
+                &self.sink,
+                ExtendedUiAction::WindowVisibilityChanged { visible },
+            );
         }
     }
 
@@ -398,9 +407,13 @@ impl EasyLocalhostUiApp {
                             TEXT_SOFT,
                             SURFACE_ELEVATED,
                         );
-                        if self.state.snapshot.orphans.iter().any(|o| {
-                            o.state == OrphanState::ConfirmedOrphan
-                        }) {
+                        if self
+                            .state
+                            .snapshot
+                            .orphans
+                            .iter()
+                            .any(|o| o.state == OrphanState::ConfirmedOrphan)
+                        {
                             pill_badge(ui, "Restos detectados", WARNING, WARNING_DEEP);
                         }
                         if self.state.status_is_error {
@@ -437,8 +450,9 @@ impl eframe::App for EasyLocalhostUiApp {
 
                 let footer_reserve = 38.0;
                 let content_height = (ui.available_height() - footer_reserve).max(160.0);
-                ui.allocate_ui(Vec2::new(ui.available_width(), content_height), |ui| {
-                    match self.state.active_view {
+                ui.allocate_ui(
+                    Vec2::new(ui.available_width(), content_height),
+                    |ui| match self.state.active_view {
                         ActiveView::Localhost => {
                             views::localhost::show(ui, &mut self.state, &self.sink);
                         }
@@ -454,8 +468,8 @@ impl eframe::App for EasyLocalhostUiApp {
                         ActiveView::Settings => {
                             views::settings::show(ui, &mut self.state, &self.sink);
                         }
-                    }
-                });
+                    },
+                );
 
                 ui.add_space(4.0);
                 self.render_footer(ui);
@@ -472,7 +486,11 @@ fn load_brand_texture(ctx: &egui::Context) -> Option<TextureHandle> {
         [decoded.width as usize, decoded.height as usize],
         &decoded.rgba,
     );
-    Some(ctx.load_texture("easy_localhost_brand_icon", color_image, TextureOptions::LINEAR))
+    Some(ctx.load_texture(
+        "easy_localhost_brand_icon",
+        color_image,
+        TextureOptions::LINEAR,
+    ))
 }
 
 /// Builds the default `eframe::NativeOptions` for EASY-LOCALHOST (`glow` backend, always-on-top, 540x720).

@@ -223,10 +223,7 @@ fn render_human_groups(
                             ui.horizontal_wrapped(|ui| {
                                 let title_resp = ui.add(
                                     egui::Label::new(
-                                        RichText::new(&group.title)
-                                            .color(TEXT)
-                                            .size(14.0)
-                                            .strong(),
+                                        RichText::new(&group.title).color(TEXT).size(14.0).strong(),
                                     )
                                     .sense(egui::Sense::click()),
                                 );
@@ -265,10 +262,10 @@ fn render_human_groups(
                                         .rows
                                         .iter()
                                         .find(|r| format!(":{}", r.port.port) == *chip);
-                                    let (fg, bg) = matching_status.map_or(
-                                        (TEXT_SOFT, SURFACE_ROW),
-                                        |r| (r.badge.fg, r.badge.bg),
-                                    );
+                                    let (fg, bg) = matching_status
+                                        .map_or((TEXT_SOFT, SURFACE_ROW), |r| {
+                                            (r.badge.fg, r.badge.bg)
+                                        });
                                     port_chip(ui, chip, fg, bg);
                                 }
                             });
@@ -350,7 +347,11 @@ fn render_port_row_card(
                     }
                 });
 
-                ui.label(RichText::new(&row.human_summary).color(TEXT_SOFT).size(11.5));
+                ui.label(
+                    RichText::new(&row.human_summary)
+                        .color(TEXT_SOFT)
+                        .size(11.5),
+                );
 
                 let source_text = if row.source_path.is_empty() {
                     "No source path resolved".to_string()
@@ -494,11 +495,7 @@ fn render_technical_table(
                         if tags.is_empty() {
                             tags.push(group.title.clone());
                         }
-                        ui.label(
-                            RichText::new(tags.join(" · "))
-                                .color(TEXT_SOFT)
-                                .size(10.5),
-                        );
+                        ui.label(RichText::new(tags.join(" · ")).color(TEXT_SOFT).size(10.5));
                     });
                 });
                 row_ui.col(|ui| {
@@ -553,10 +550,7 @@ fn render_technical_table(
                         }
                         let has_launch = !item.launch_path.is_empty();
                         if ui
-                            .add_enabled(
-                                has_launch,
-                                styled_button("Folder", ButtonVariant::Ghost),
-                            )
+                            .add_enabled(has_launch, styled_button("Folder", ButtonVariant::Ghost))
                             .clicked()
                         {
                             state.dispatch_command(

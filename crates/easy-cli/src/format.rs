@@ -181,7 +181,10 @@ pub fn format_origin(origin: &ListenerOrigin) -> String {
 }
 
 /// Formats the 3 independent probe axes (TCP, HTTP, App) for a port.
-pub fn format_probe_layers(probe: &PortHealthProbe, status: PortStatus) -> (String, String, String) {
+pub fn format_probe_layers(
+    probe: &PortHealthProbe,
+    status: PortStatus,
+) -> (String, String, String) {
     let tcp = if probe.tcp_available {
         "Open".to_string()
     } else if matches!(probe.http_response, HttpResponseKind::TimedOut) {

@@ -502,9 +502,7 @@ fn parse_http_status_line(line_bytes: &[u8]) -> Option<u16> {
     let ver_rest = version.get(5..)?;
     if !version[..5].eq_ignore_ascii_case("HTTP/")
         || ver_rest.is_empty()
-        || !ver_rest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || b == b'.')
+        || !ver_rest.bytes().all(|b| b.is_ascii_digit() || b == b'.')
     {
         return None;
     }
@@ -643,7 +641,11 @@ mod tests {
 
             let checker = AsyncHealthChecker::new();
             let probe = checker
-                .probe_port(port, SocketAddressKind::LoopbackV4, &CancellationToken::new())
+                .probe_port(
+                    port,
+                    SocketAddressKind::LoopbackV4,
+                    &CancellationToken::new(),
+                )
                 .await;
             server.await.unwrap();
 
@@ -671,7 +673,11 @@ mod tests {
 
             let checker = AsyncHealthChecker::new();
             let probe = checker
-                .probe_port(port, SocketAddressKind::LoopbackV4, &CancellationToken::new())
+                .probe_port(
+                    port,
+                    SocketAddressKind::LoopbackV4,
+                    &CancellationToken::new(),
+                )
                 .await;
             server.await.unwrap();
 
@@ -703,7 +709,11 @@ mod tests {
         ));
         let started = Instant::now();
         let probe = checker
-            .probe_port(port, SocketAddressKind::LoopbackV4, &CancellationToken::new())
+            .probe_port(
+                port,
+                SocketAddressKind::LoopbackV4,
+                &CancellationToken::new(),
+            )
             .await;
         let elapsed = started.elapsed();
 
@@ -711,10 +721,7 @@ mod tests {
         assert!(probe.tcp_available);
         assert_eq!(probe.http_response, HttpResponseKind::TimedOut);
         assert_eq!(probe.app_status, AppHealthStatus::Unreachable);
-        assert_eq!(
-            probe.to_health_status(),
-            HealthStatus::NoResponseTimeout
-        );
+        assert_eq!(probe.to_health_status(), HealthStatus::NoResponseTimeout);
         assert_eq!(
             probe.to_health_status().to_port_status(),
             PortStatus::Zombie
@@ -740,7 +747,11 @@ mod tests {
                     .unwrap();
             });
             let v6_probe = AsyncHealthChecker::new()
-                .probe_port(v6_port, SocketAddressKind::LoopbackV6, &CancellationToken::new())
+                .probe_port(
+                    v6_port,
+                    SocketAddressKind::LoopbackV6,
+                    &CancellationToken::new(),
+                )
                 .await;
             v6_srv.await.unwrap();
             assert_eq!(v6_probe.to_health_status(), HealthStatus::HttpOk(204));
@@ -814,7 +825,8 @@ mod tests {
             let (mut sock, _) = listener.accept().unwrap();
             let mut buf = [0u8; 256];
             let _ = sock.read(&mut buf);
-            let _ = sock.write_all(b"HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
+            let _ =
+                sock.write_all(b"HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
         });
 
         let checker = AsyncHealthChecker::new();
@@ -875,7 +887,11 @@ mod tests {
             });
 
             let probe = AsyncHealthChecker::new()
-                .probe_port(port, SocketAddressKind::LoopbackV4, &CancellationToken::new())
+                .probe_port(
+                    port,
+                    SocketAddressKind::LoopbackV4,
+                    &CancellationToken::new(),
+                )
                 .await;
             server.await.unwrap();
 
@@ -889,8 +905,14 @@ mod tests {
                 }
             );
             assert_eq!(probe.app_status, AppHealthStatus::Degraded);
-            assert_eq!(probe.to_health_status(), HealthStatus::HttpError(status_code));
-            assert_eq!(probe.to_health_status().to_port_status(), PortStatus::Active);
+            assert_eq!(
+                probe.to_health_status(),
+                HealthStatus::HttpError(status_code)
+            );
+            assert_eq!(
+                probe.to_health_status().to_port_status(),
+                PortStatus::Active
+            );
         }
 
         // Mid-flight cancellation interrupts stalled probe promptly

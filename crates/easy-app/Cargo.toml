@@ -17,7 +17,6 @@ path = "../../tests/workspace_smoke.rs"
 
 [dependencies]
 chrono.workspace = true
-directories = "6.0"
 easy-core.workspace = true
 easy-localhost.workspace = true
 easy-monitor.workspace = true

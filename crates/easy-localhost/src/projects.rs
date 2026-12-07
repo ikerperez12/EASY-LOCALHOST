@@ -135,7 +135,8 @@ impl ProjectResolver {
     ) -> ProjectMatch {
         let now_ms = clock.monotonic_ms();
         let fingerprint = compute_input_fingerprint(cwd, command_args, exe_path, peb_read_degraded);
-        let cache_eligible = identity.is_verified() && self.config.ttl_ms > 0 && self.config.max_cache_entries > 0;
+        let cache_eligible =
+            identity.is_verified() && self.config.ttl_ms > 0 && self.config.max_cache_entries > 0;
 
         if cache_eligible {
             let mut guard = self.lock_cache();
@@ -186,7 +187,13 @@ impl ProjectResolver {
         command_args: &[String],
         exe_path: &str,
     ) -> ProjectMatch {
-        resolve_without_cache(cwd, command_args, exe_path, false, self.config.max_traversal_depth)
+        resolve_without_cache(
+            cwd,
+            command_args,
+            exe_path,
+            false,
+            self.config.max_traversal_depth,
+        )
     }
 
     /// Convenience helper using [`SystemClock`] when no shared clock is supplied.
@@ -464,7 +471,10 @@ fn build_match_from_hits(
         source: winning_candidate.source.as_str().to_string(),
         matched_path: winning_candidate.dir.clone(),
         marker: None,
-        detail: format!("candidate directory resolved from {}", winning_candidate.source.as_str()),
+        detail: format!(
+            "candidate directory resolved from {}",
+            winning_candidate.source.as_str()
+        ),
     });
 
     for (source, path, marker, detail) in &root_hit.markers {
@@ -519,9 +529,15 @@ fn build_fallback_match(
 ) -> ProjectMatch {
     let name = dir_basename(&dir).unwrap_or_else(|| "Unknown".to_string());
     let detail = if peb_read_degraded {
-        format!("fallback directory from {} (no project markers; PEB degraded)", source.as_str())
+        format!(
+            "fallback directory from {} (no project markers; PEB degraded)",
+            source.as_str()
+        )
     } else {
-        format!("fallback directory from {} (no project markers)", source.as_str())
+        format!(
+            "fallback directory from {} (no project markers)",
+            source.as_str()
+        )
     };
     ProjectMatch {
         project_name: name,
@@ -550,7 +566,11 @@ fn score_confidence(
     };
 
     if root.has_git {
-        score += if root.git_origin_name.is_some() { 40 } else { 30 };
+        score += if root.git_origin_name.is_some() {
+            40
+        } else {
+            30
+        };
     }
     if root.has_strong_language_manifest() {
         score += 35;
@@ -781,12 +801,16 @@ fn inspect_directory(dir: &Path, depth: usize) -> DirInspection {
     if git_path.exists() {
         info.has_git = true;
         info.git_origin_name = read_git_origin_name(dir, &git_path);
-        let marker = info.git_origin_name.as_ref().map(|_| "remote.origin".to_string());
+        let marker = info
+            .git_origin_name
+            .as_ref()
+            .map(|_| "remote.origin".to_string());
         let detail = match &info.git_origin_name {
             Some(repo) => format!("git repository with origin '{repo}'"),
             None => "git repository root".to_string(),
         };
-        info.markers.push((".git".to_string(), git_path, marker, detail));
+        info.markers
+            .push((".git".to_string(), git_path, marker, detail));
     }
 
     // 2. package.json (name + workspaces)
@@ -805,7 +829,8 @@ fn inspect_directory(dir: &Path, depth: usize) -> DirInspection {
         } else {
             "Node package.json manifest".to_string()
         };
-        info.markers.push(("package.json".to_string(), pkg_path, marker, detail));
+        info.markers
+            .push(("package.json".to_string(), pkg_path, marker, detail));
     }
 
     // 3. pnpm-workspace.yaml
@@ -836,7 +861,8 @@ fn inspect_directory(dir: &Path, depth: usize) -> DirInspection {
         } else {
             "Cargo crate manifest".to_string()
         };
-        info.markers.push(("Cargo.toml".to_string(), cargo_path, marker, detail));
+        info.markers
+            .push(("Cargo.toml".to_string(), cargo_path, marker, detail));
     }
 
     // 5. pyproject.toml & setup.py
@@ -1222,11 +1248,8 @@ mod tests {
             )
             .unwrap();
 
-            let matched = resolver.identify_project_from_process(
-                &tmp.path().to_string_lossy(),
-                &[],
-                "",
-            );
+            let matched =
+                resolver.identify_project_from_process(&tmp.path().to_string_lossy(), &[], "");
             assert_eq!(matched.project_name, "easy-localhost");
             assert_eq!(matched.project_root, tmp.path());
             assert_eq!(matched.confidence, ProjectConfidence::High);
@@ -1368,7 +1391,11 @@ mod tests {
             let ws = tmp.path().join("polyglot");
             let svc = ws.join("services").join("ml");
             fs::create_dir_all(&svc).unwrap();
-            fs::write(ws.join("pnpm-workspace.yaml"), "packages:\n  - 'services/*'\n").unwrap();
+            fs::write(
+                ws.join("pnpm-workspace.yaml"),
+                "packages:\n  - 'services/*'\n",
+            )
+            .unwrap();
             fs::write(
                 svc.join("pyproject.toml"),
                 "[project]\nname = \"ml-inference\"\n",
@@ -1414,7 +1441,10 @@ mod tests {
             let matched = resolver.resolve_process(
                 id,
                 &ws.to_string_lossy(),
-                &["cargo".to_string(), "crates/api-core/src/main.rs".to_string()],
+                &[
+                    "cargo".to_string(),
+                    "crates/api-core/src/main.rs".to_string(),
+                ],
                 "",
                 false,
                 &clock,
@@ -1538,14 +1568,8 @@ mod tests {
             fs::write(dir.join(marker_file), content).unwrap();
 
             let id = ProcessIdentity::new(800 + idx as u32, 50 + idx as u64).unwrap();
-            let matched = resolver.resolve_process(
-                id,
-                &dir.to_string_lossy(),
-                &[],
-                "",
-                false,
-                &clock,
-            );
+            let matched =
+                resolver.resolve_process(id, &dir.to_string_lossy(), &[], "", false, &clock);
             assert_eq!(matched.project_root, dir);
             assert_eq!(matched.project_name, *folder);
             assert!(!matched.evidence.is_empty());
@@ -1553,8 +1577,15 @@ mod tests {
         }
 
         // Bare directory with no markers yields Low confidence; empty inputs yield None.
-        let bare = TempDir::new().unwrap();
-        let bare_match = resolver.identify_project_from_process(&bare.path().to_string_lossy(), &[], "");
+        let isolated = TempDir::new().unwrap();
+        let bare = isolated.path().join("bare");
+        fs::create_dir(&bare).unwrap();
+        let isolated_resolver = ProjectResolver::with_config(ProjectResolverConfig {
+            max_traversal_depth: 1,
+            ..ProjectResolverConfig::default()
+        });
+        let bare_match =
+            isolated_resolver.identify_project_from_process(&bare.to_string_lossy(), &[], "");
         assert_eq!(bare_match.confidence, ProjectConfidence::Low);
 
         let unknown = resolver.identify_project_from_process("", &[], "");

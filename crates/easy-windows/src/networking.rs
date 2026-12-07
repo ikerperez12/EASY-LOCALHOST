@@ -40,19 +40,16 @@ impl NetworkProvider for WindowsNetworkProvider {
 
         let mut seen = HashSet::with_capacity(sockets.len());
         sockets.retain(|sock| {
-            seen.insert((
-                sock.protocol,
-                sock.local_ip.clone(),
-                sock.port,
-                sock.pid,
-            ))
+            seen.insert((sock.protocol, sock.local_ip.clone(), sock.port, sock.pid))
         });
 
         sockets.sort_by(|a, b| {
             a.port
                 .cmp(&b.port)
                 .then_with(|| a.pid.cmp(&b.pid))
-                .then_with(|| address_kind_rank(a.address_kind).cmp(&address_kind_rank(b.address_kind)))
+                .then_with(|| {
+                    address_kind_rank(a.address_kind).cmp(&address_kind_rank(b.address_kind))
+                })
                 .then_with(|| a.local_ip.cmp(&b.local_ip))
         });
 
@@ -63,7 +60,8 @@ impl NetworkProvider for WindowsNetworkProvider {
         if port == 0 {
             return Err(EasyError::InvalidPort { port });
         }
-        let timeout = Duration::from_millis(timeout_ms.clamp(MIN_PROBE_TIMEOUT_MS, MAX_PROBE_TIMEOUT_MS));
+        let timeout =
+            Duration::from_millis(timeout_ms.clamp(MIN_PROBE_TIMEOUT_MS, MAX_PROBE_TIMEOUT_MS));
         Ok(probe_loopback_three_layer(port, timeout))
     }
 }
@@ -85,15 +83,14 @@ pub fn classify_listener_origin(process_name: &str) -> ListenerOrigin {
 
 /// Deduplicates dual-stack IPv4/IPv6 sockets sharing the same `(port, pid)` while preserving
 /// the most specific loopback/bind-all `SocketAddressKind`.
-pub fn deduplicate_dual_stack_sockets(
-    sockets: Vec<RawListeningSocket>,
-) -> Vec<RawListeningSocket> {
+pub fn deduplicate_dual_stack_sockets(sockets: Vec<RawListeningSocket>) -> Vec<RawListeningSocket> {
     let mut best_by_key: HashMap<(Protocol, u16, u32), RawListeningSocket> = HashMap::new();
     for sock in sockets {
         let key = (sock.protocol, sock.port, sock.pid);
         match best_by_key.get(&key) {
             Some(existing)
-                if address_kind_rank(existing.address_kind) <= address_kind_rank(sock.address_kind) => {}
+                if address_kind_rank(existing.address_kind)
+                    <= address_kind_rank(sock.address_kind) => {}
             _ => {
                 best_by_key.insert(key, sock);
             }
@@ -199,7 +196,8 @@ fn query_tcp_v4_listeners() -> EasyResult<Vec<RawListeningSocket>> {
     let table = unsafe { &*(buffer.as_ptr().cast::<MIB_TCPTABLE_OWNER_PID>()) };
     let num_entries = table.dwNumEntries as usize;
     let table_offset = core::mem::offset_of!(MIB_TCPTABLE_OWNER_PID, table);
-    let max_rows_fitting = total_bytes.saturating_sub(table_offset) / size_of::<MIB_TCPROW_OWNER_PID>();
+    let max_rows_fitting =
+        total_bytes.saturating_sub(table_offset) / size_of::<MIB_TCPROW_OWNER_PID>();
     let count = num_entries.min(max_rows_fitting);
 
     let rows_ptr = (&raw const table.table).cast::<MIB_TCPROW_OWNER_PID>();
@@ -468,7 +466,9 @@ fn classify_stream_io_error(err: &std::io::Error) -> SingleHttpOutcome {
 
 pub(crate) fn parse_http_status_code(raw: &[u8]) -> Option<u16> {
     let line_end = raw.iter().position(|&b| b == b'\n').unwrap_or(raw.len());
-    let line = std::str::from_utf8(&raw[..line_end]).ok()?.trim_end_matches('\r');
+    let line = std::str::from_utf8(&raw[..line_end])
+        .ok()?
+        .trim_end_matches('\r');
     let rest = line.strip_prefix("HTTP/")?;
     let mut parts = rest.split_whitespace();
     let _version = parts.next()?;
@@ -543,16 +543,22 @@ mod tests {
 
         let sockets = provider.list_listening_sockets().unwrap();
 
-        let v4_match = sockets
-            .iter()
-            .find(|s| s.port == v4_port && s.pid == pid && s.address_kind == SocketAddressKind::LoopbackV4);
-        assert!(v4_match.is_some(), "expected IPv4 loopback socket on port {v4_port}");
+        let v4_match = sockets.iter().find(|s| {
+            s.port == v4_port && s.pid == pid && s.address_kind == SocketAddressKind::LoopbackV4
+        });
+        assert!(
+            v4_match.is_some(),
+            "expected IPv4 loopback socket on port {v4_port}"
+        );
 
         if let Some(v6_port) = v6_port_opt {
-            let v6_match = sockets
-                .iter()
-                .find(|s| s.port == v6_port && s.pid == pid && s.address_kind == SocketAddressKind::LoopbackV6);
-            assert!(v6_match.is_some(), "expected IPv6 loopback socket on port {v6_port}");
+            let v6_match = sockets.iter().find(|s| {
+                s.port == v6_port && s.pid == pid && s.address_kind == SocketAddressKind::LoopbackV6
+            });
+            assert!(
+                v6_match.is_some(),
+                "expected IPv6 loopback socket on port {v6_port}"
+            );
         }
     }
 
@@ -596,10 +602,8 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let handle = std::thread::spawn(move || {
-            for stream in listener.incoming().take(2) {
-                if let Ok(stream) = stream {
-                    handler(stream);
-                }
+            for stream in listener.incoming().take(2).flatten() {
+                handler(stream);
             }
         });
         (port, handle)
@@ -618,7 +622,8 @@ mod tests {
                 let n = stream.read(&mut req).unwrap_or(0);
                 let text = String::from_utf8_lossy(&req[..n]);
                 if text.starts_with("HEAD ") {
-                    let _ = stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n");
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n");
                 } else {
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
                 }

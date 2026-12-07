@@ -106,10 +106,19 @@ fn binary_status_projects_scan_and_processes_tree_work_live() {
     let status = run_cli_isolated(tmp.path(), &["status", "--json"], None);
     assert!(status.status.success());
     let status_json: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert!(status_json["system_memory"]["total_physical_bytes"].as_u64().unwrap() > 0);
+    assert!(
+        status_json["system_memory"]["total_physical_bytes"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
     assert!(status_json.get("hooks").is_some());
 
-    let tree = run_cli_isolated(tmp.path(), &["processes", "tree", "--orphans", "--json"], None);
+    let tree = run_cli_isolated(
+        tmp.path(),
+        &["processes", "tree", "--orphans", "--json"],
+        None,
+    );
     assert!(tree.status.success());
     let tree_json: serde_json::Value = serde_json::from_slice(&tree.stdout).unwrap();
     assert_eq!(tree_json["orphans_only"], true);

@@ -145,12 +145,11 @@ fn run_inspect(env: &CliEnvironment<'_>, raw_session_id: &str, json: bool) -> Cl
         .unwrap_or_default();
     reconcile_sessions_in_memory(&mut registry, &live_processes, &ports, env.clock.now_utc());
 
-    let session = registry
-        .get(&session_id)
-        .cloned()
-        .ok_or_else(|| easy_sessions::SessionsError::SessionNotFound {
+    let session = registry.get(&session_id).cloned().ok_or_else(|| {
+        easy_sessions::SessionsError::SessionNotFound {
             session_id: session_id.clone(),
-        })?;
+        }
+    })?;
 
     let minimal_records: Vec<MinimalSessionRecord> = registry
         .minimal_records()
@@ -169,18 +168,15 @@ fn run_inspect(env: &CliEnvironment<'_>, raw_session_id: &str, json: bool) -> Cl
     let mut live_details = Vec::with_capacity(session_procs.len());
     for raw in session_procs {
         let attribution = engine.attribute_process(raw, &live_processes, Some(&registry));
-        let orphan_eval = reaper.evaluate_process(
-            raw,
-            &live_processes,
-            &registry,
-            &allowlist,
-            env.clock,
-            None,
-        );
+        let orphan_eval =
+            reaper.evaluate_process(raw, &live_processes, &registry, &allowlist, env.clock, None);
         live_details.push(SessionProcessDetail {
             identity: raw.identity,
             name: raw.name.clone(),
-            exe_path: raw.exe_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            exe_path: raw
+                .exe_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
             command_line: raw.command_line.as_deref().map(sanitize_command_line),
             peb_read_degraded: raw.peb_read_degraded,
             is_accessible: raw.is_accessible,
@@ -221,12 +217,11 @@ fn run_terminate(
 ) -> CliResult<CliExit> {
     let session_id = SessionId::parse(raw_session_id)?;
     let mut registry = load_registry(env.paths)?;
-    let session = registry
-        .get(&session_id)
-        .cloned()
-        .ok_or_else(|| easy_sessions::SessionsError::SessionNotFound {
+    let session = registry.get(&session_id).cloned().ok_or_else(|| {
+        easy_sessions::SessionsError::SessionNotFound {
             session_id: session_id.clone(),
-        })?;
+        }
+    })?;
 
     let allowlist = env.rules.immutable_allowlist()?;
     let live_processes = env.processes.list_processes()?;
@@ -234,13 +229,8 @@ fn run_terminate(
         .scan_lenient(env.processes, env.network, env.docker)
         .unwrap_or_default();
 
-    let planned_trees = build_session_close_plans(
-        &session,
-        &live_processes,
-        &ports,
-        &allowlist,
-        env,
-    )?;
+    let planned_trees =
+        build_session_close_plans(&session, &live_processes, &ports, &allowlist, env)?;
 
     let estimated_private: u64 = planned_trees
         .iter()
@@ -310,13 +300,8 @@ fn run_terminate(
     }
 
     let post_job_processes = env.processes.list_processes()?;
-    let remaining_plans = build_session_close_plans(
-        &session,
-        &post_job_processes,
-        &ports,
-        &allowlist,
-        env,
-    )?;
+    let remaining_plans =
+        build_session_close_plans(&session, &post_job_processes, &ports, &allowlist, env)?;
 
     let cmd_by_id: BTreeMap<ProcessIdentity, String> = live_processes
         .iter()
@@ -356,10 +341,11 @@ fn run_terminate(
 
     // Step 3: Reconcile session state, save registry, capture system_after, and audit.
     let final_processes = env.processes.list_processes()?;
-    let survivors: Vec<ProcessIdentity> = collect_session_live_processes(&session, &final_processes)
-        .into_iter()
-        .map(|p| p.identity)
-        .collect();
+    let survivors: Vec<ProcessIdentity> =
+        collect_session_live_processes(&session, &final_processes)
+            .into_iter()
+            .map(|p| p.identity)
+            .collect();
 
     let confirmation = if job_failed && survivors.is_empty() {
         CloseConfirmation::Unconfirmed
@@ -385,8 +371,11 @@ fn run_terminate(
     )?;
 
     let system_after = env.memory.system_memory_metrics()?;
-    let outcome =
-        CleanupOutcome::from_snapshots(attributed_private_bytes_before, &system_before, &system_after);
+    let outcome = CleanupOutcome::from_snapshots(
+        attributed_private_bytes_before,
+        &system_before,
+        &system_after,
+    );
 
     let report = SessionTerminateReport {
         session_id,
@@ -400,7 +389,10 @@ fn run_terminate(
     };
 
     if json {
-        return CliExit::ok(to_json_pretty(&report, "serializing session terminate report")?);
+        return CliExit::ok(to_json_pretty(
+            &report,
+            "serializing session terminate report",
+        )?);
     }
 
     CliExit::ok(render_human_terminate(&report))
@@ -590,9 +582,15 @@ fn render_human_inspect(report: &SessionInspectReport) -> String {
     }
     lines.push(format!("  Started: {}", s.started_at.to_rfc3339()));
     if let Some(ended) = s.ended_at {
-        lines.push(format!("  Ended (event_detected_at): {}", ended.to_rfc3339()));
+        lines.push(format!(
+            "  Ended (event_detected_at): {}",
+            ended.to_rfc3339()
+        ));
     }
-    lines.push(format!("  Minimal Hook Records: {}", report.minimal_records.len()));
+    lines.push(format!(
+        "  Minimal Hook Records: {}",
+        report.minimal_records.len()
+    ));
     lines.push(format!("  Privacy: {}", report.privacy_notice));
 
     lines.push(String::new());
@@ -615,13 +613,19 @@ fn render_human_inspect(report: &SessionInspectReport) -> String {
             }
         }
         if let Some(eval) = &proc_detail.orphan_evaluation {
-            lines.push(format!("    orphan_state: {:?} — {}", eval.state, eval.reason));
+            lines.push(format!(
+                "    orphan_state: {:?} — {}",
+                eval.state, eval.reason
+            ));
         }
     }
 
     if !report.associated_ports.is_empty() {
         lines.push(String::new());
-        lines.push(format!("Associated Ports ({}):", report.associated_ports.len()));
+        lines.push(format!(
+            "Associated Ports ({}):",
+            report.associated_ports.len()
+        ));
         for port in &report.associated_ports {
             lines.push(format!(
                 "  - :{} ({}) | {:?}",

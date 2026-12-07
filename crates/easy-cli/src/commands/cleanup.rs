@@ -81,10 +81,8 @@ pub fn run_reap(
     let recovery =
         MemoryRecoveryService::new(allowlist.clone()).with_audit_logger(env.paths.audit_logger());
 
-    let live_by_id: std::collections::BTreeMap<ProcessIdentity, &RawProcessInfo> = live_processes
-        .iter()
-        .map(|p| (p.identity, p))
-        .collect();
+    let live_by_id: std::collections::BTreeMap<ProcessIdentity, &RawProcessInfo> =
+        live_processes.iter().map(|p| (p.identity, p)).collect();
 
     let mut confirmed_candidates = Vec::new();
     let mut excluded_suspected = Vec::new();
@@ -105,8 +103,13 @@ pub fn run_reap(
         }
     }
 
-    let confirmed_plans =
-        build_confirmed_orphan_plans(&confirmed_candidates, &live_processes, &ports, &allowlist, env)?;
+    let confirmed_plans = build_confirmed_orphan_plans(
+        &confirmed_candidates,
+        &live_processes,
+        &ports,
+        &allowlist,
+        env,
+    )?;
     let estimated_private: u64 = confirmed_plans
         .iter()
         .map(|p| p.attributed_private_bytes_before)
@@ -190,8 +193,11 @@ pub fn run_reap(
     }
 
     let system_after = env.memory.system_memory_metrics()?;
-    let outcome =
-        CleanupOutcome::from_snapshots(attributed_private_bytes_before, &system_before, &system_after);
+    let outcome = CleanupOutcome::from_snapshots(
+        attributed_private_bytes_before,
+        &system_before,
+        &system_after,
+    );
 
     let report = ReapReport {
         dry_run: false,
@@ -404,7 +410,7 @@ fn build_confirmed_orphan_plans(
                         .find(|p| p.identity == candidate.identity)
                         .map(raw_to_sanitized_node)
                 })
-                .ok_or_else(|| easy_core::EasyError::ProcessNotFound {
+                .ok_or(easy_core::EasyError::ProcessNotFound {
                     identity: candidate.identity,
                 })?,
         };
@@ -470,7 +476,11 @@ fn collect_forgotten_localhost_ports(
 ) -> Vec<PortInfo> {
     ports
         .iter()
-        .filter(|port| registry.active_session_for_identity(port.identity).is_none())
+        .filter(|port| {
+            registry
+                .active_session_for_identity(port.identity)
+                .is_none()
+        })
         .cloned()
         .collect()
 }
@@ -560,7 +570,9 @@ fn render_human_reset(report: &ResetReport) -> String {
             report.forgotten_localhost_ports.len()
         ));
         if report.trim_requested {
-            lines.push(format!("    Smart Trim note: {SMART_TRIM_HONEST_EXPLANATION}"));
+            lines.push(format!(
+                "    Smart Trim note: {SMART_TRIM_HONEST_EXPLANATION}"
+            ));
         }
         lines.push(format!(
             "  Block 3 (Selected Background Apps): {} app group(s) (enabled={}, est. private {})",
@@ -571,7 +583,10 @@ fn render_human_reset(report: &ResetReport) -> String {
     }
 
     if report.level2_experimental_requested {
-        lines.push(format!("  Level 2 Experimental Warning: {}", report.level2_warning));
+        lines.push(format!(
+            "  Level 2 Experimental Warning: {}",
+            report.level2_warning
+        ));
         if let Some(uac) = &report.level2_uac_preview {
             lines.push(format!("  Level 2 UAC Payload Preview: {uac}"));
         }

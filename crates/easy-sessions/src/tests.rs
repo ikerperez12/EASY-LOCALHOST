@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use easy_core::{
     immutable_system_allowlist, load_embedded_background_apps, AiSession, Clock, ClosePlan,
-    EasyError, EasyResult, HookCompatibility, ImmutableSystemAllowlist, JobController,
-    OrphanState, ProcessIdentity, ProcessMemoryMetrics, ProcessNode, ProcessProvider,
-    RawListeningSocket, RawProcessInfo, SessionId, SessionLifecycleState, SessionSource,
-    SessionTool, SocketAddressKind, TreeCloseResult,
+    EasyError, EasyResult, HookCompatibility, ImmutableSystemAllowlist, JobController, OrphanState,
+    ProcessIdentity, ProcessMemoryMetrics, ProcessNode, ProcessProvider, RawListeningSocket,
+    RawProcessInfo, SessionId, SessionLifecycleState, SessionSource, SessionTool,
+    SocketAddressKind, TreeCloseResult,
 };
 use tempfile::TempDir;
 
@@ -117,7 +117,10 @@ struct FakeJobController {
 impl FakeJobController {
     fn add_process_to_job(&self, job_name: &str, identity: ProcessIdentity) {
         let mut guard = self.jobs.lock().unwrap();
-        guard.entry(job_name.to_string()).or_default().push(identity);
+        guard
+            .entry(job_name.to_string())
+            .or_default()
+            .push(identity);
     }
 
     fn remove_process_from_job(&self, job_name: &str, identity: ProcessIdentity) {
@@ -157,12 +160,7 @@ fn base_time() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 5, 10, 12, 0, 0).unwrap()
 }
 
-fn make_proc(
-    pid: u32,
-    creation_time: u64,
-    parent_pid: Option<u32>,
-    name: &str,
-) -> RawProcessInfo {
+fn make_proc(pid: u32, creation_time: u64, parent_pid: Option<u32>, name: &str) -> RawProcessInfo {
     RawProcessInfo {
         identity: ProcessIdentity::new(pid, creation_time).unwrap(),
         parent_pid,
@@ -201,11 +199,20 @@ fn hook_matrix_distinguishes_native_and_wrap_only_tools() {
     assert_eq!(matrix[1].tool, SessionTool::CodexCli);
     assert_eq!(matrix[1].compatibility, HookCompatibility::NativeVerified);
     assert_eq!(matrix[2].tool, SessionTool::Orca);
-    assert_eq!(matrix[2].compatibility, HookCompatibility::WrapOrPassiveOnly);
+    assert_eq!(
+        matrix[2].compatibility,
+        HookCompatibility::WrapOrPassiveOnly
+    );
     assert_eq!(matrix[3].tool, SessionTool::Antigravity);
-    assert_eq!(matrix[3].compatibility, HookCompatibility::WrapOrPassiveOnly);
+    assert_eq!(
+        matrix[3].compatibility,
+        HookCompatibility::WrapOrPassiveOnly
+    );
     assert_eq!(matrix[4].tool, SessionTool::VsCodeCursor);
-    assert_eq!(matrix[4].compatibility, HookCompatibility::WrapOrPassiveOnly);
+    assert_eq!(
+        matrix[4].compatibility,
+        HookCompatibility::WrapOrPassiveOnly
+    );
     assert_eq!(
         SessionTool::Custom("my-shell".to_string()).default_hook_compatibility(),
         HookCompatibility::CustomCliHook
@@ -265,12 +272,20 @@ fn registry_enforces_privacy_minimization_and_lifecycle_transitions() {
         },
     )
     .unwrap();
-    assert_eq!(outcome.session.state, SessionLifecycleState::HasPendingRemnants);
+    assert_eq!(
+        outcome.session.state,
+        SessionLifecycleState::HasPendingRemnants
+    );
     assert_eq!(outcome.session.tracked_children, vec![child]);
 
     clock.advance_secs(10);
     let state = registry
-        .reconcile_closure(&sid, CloseConfirmation::Confirmed, Vec::new(), clock.now_utc())
+        .reconcile_closure(
+            &sid,
+            CloseConfirmation::Confirmed,
+            Vec::new(),
+            clock.now_utc(),
+        )
         .unwrap();
     assert_eq!(state, SessionLifecycleState::ClosedCleanly);
     registry.save().unwrap();
@@ -304,7 +319,8 @@ fn native_hook_payload_parser_ignores_transcript_path_and_prompts() {
     })
     .to_string();
 
-    let processes = FakeProcessProvider::new(vec![make_proc(5200, 777_000, Some(100), "claude.exe")]);
+    let processes =
+        FakeProcessProvider::new(vec![make_proc(5200, 777_000, Some(100), "claude.exe")]);
     let event =
         parse_native_hook_payload(SessionTool::ClaudeCode, &payload, 5200, Some(&processes))
             .unwrap();
@@ -457,7 +473,10 @@ fn hook_installer_provides_diff_backup_repo_guard_restore_and_verify() {
         };
         let blocked = installer.install(&tool_for_test, Some(&repo_target), None, &clock);
         assert!(
-            matches!(blocked, Err(SessionsError::RepositoryProtectionBlocked { .. })),
+            matches!(
+                blocked,
+                Err(SessionsError::RepositoryProtectionBlocked { .. })
+            ),
             "expected repo guard refusal for {}",
             repo_target.display()
         );
@@ -631,7 +650,9 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
             ..make_proc(1100, 500, Some(50), name)
         };
         assert!(
-            engine.attribute_process(&generic, &[generic.clone()], None).is_none(),
+            engine
+                .attribute_process(&generic, std::slice::from_ref(&generic), None)
+                .is_none(),
             "generic {name} alone must never classify as AI"
         );
     }
@@ -643,16 +664,15 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         ..make_proc(1201, 200, Some(1200), "node.exe")
     };
     let snap = vec![vscode.clone(), plain_node_in_vscode.clone()];
-    assert!(
-        engine
-            .attribute_process(&plain_node_in_vscode, &snap, None)
-            .is_none()
-    );
+    assert!(engine
+        .attribute_process(&plain_node_in_vscode, &snap, None)
+        .is_none());
 
     // 2. Claude Code multi-signal attribution + explanation + secret sanitization.
     let claude_proc = RawProcessInfo {
         command_line: Some(
-            "node.exe C:\\npm\\@anthropic-ai\\claude-code\\cli.js --api-key sk-secret-123".to_string(),
+            "node.exe C:\\npm\\@anthropic-ai\\claude-code\\cli.js --api-key sk-secret-123"
+                .to_string(),
         ),
         env_vars: vec![("CLAUDECODE".to_string(), "1".to_string())],
         ..make_proc(2100, 300, Some(1200), "node.exe")
@@ -673,7 +693,7 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         ..make_proc(2200, 300, Some(100), "node.exe")
     };
     let codex_attr = engine
-        .attribute_process(&codex_proc, &[codex_proc.clone()], None)
+        .attribute_process(&codex_proc, std::slice::from_ref(&codex_proc), None)
         .unwrap();
     assert_eq!(codex_attr.tool_id, "codex-cli");
 
@@ -684,7 +704,7 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         ..make_proc(2300, 300, Some(100), "python.exe")
     };
     let orca_attr = engine
-        .attribute_process(&orca_proc, &[orca_proc.clone()], None)
+        .attribute_process(&orca_proc, std::slice::from_ref(&orca_proc), None)
         .unwrap();
     assert_eq!(orca_attr.tool_id, "orca");
 
@@ -697,7 +717,7 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         ..make_proc(2400, 300, Some(100), "language_server_windows_x64.exe")
     };
     let anti_attr = engine
-        .attribute_process(&anti_proc, &[anti_proc.clone()], None)
+        .attribute_process(&anti_proc, std::slice::from_ref(&anti_proc), None)
         .unwrap();
     assert_eq!(anti_attr.tool_id, "antigravity");
 
@@ -722,7 +742,8 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
     let claude_parent = make_proc(2500, 200, Some(100), "claude.exe");
     let mcp_child = RawProcessInfo {
         command_line: Some(
-            "node.exe C:\\mcp\\@modelcontextprotocol\\server-filesystem --transport stdio".to_string(),
+            "node.exe C:\\mcp\\@modelcontextprotocol\\server-filesystem --transport stdio"
+                .to_string(),
         ),
         ..make_proc(2501, 250, Some(2500), "node.exe")
     };
@@ -740,11 +761,9 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         cwd: None,
         ..make_proc(2600, 300, Some(100), "node.exe")
     };
-    assert!(
-        engine
-            .attribute_process(&degraded_node, &[degraded_node.clone()], None)
-            .is_none()
-    );
+    assert!(engine
+        .attribute_process(&degraded_node, std::slice::from_ref(&degraded_node), None)
+        .is_none());
 
     let degraded_anti = RawProcessInfo {
         peb_read_degraded: true,
@@ -753,7 +772,7 @@ fn fingerprint_engine_enforces_errata_7_and_attributes_all_tools_and_degraded_pe
         ..make_proc(2601, 300, Some(100), "antigravity.exe")
     };
     let degraded_attr = engine
-        .attribute_process(&degraded_anti, &[degraded_anti.clone()], None)
+        .attribute_process(&degraded_anti, std::slice::from_ref(&degraded_anti), None)
         .unwrap();
     assert_eq!(degraded_attr.tool_id, "antigravity");
     assert!(degraded_attr.confidence_score < 0.95);
@@ -781,7 +800,12 @@ fn reaper_enforces_grace_window_from_event_detected_at_and_multi_tick_confirmati
             r"C:\Users\dev\.gemini\antigravity\bin\language_server_windows_x64.exe",
         )),
         command_line: Some("language_server_windows_x64.exe --antigravity-server".to_string()),
-        ..make_proc(3001, old_creation_time, Some(3000), "language_server_windows_x64.exe")
+        ..make_proc(
+            3001,
+            old_creation_time,
+            Some(3000),
+            "language_server_windows_x64.exe",
+        )
     };
     let reg = SessionRegistry::in_memory();
 
@@ -854,7 +878,9 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
     // 1. Missing PPID alone (never observed alive, no ended session) NEVER yields ConfirmedOrphan,
     //    even after 3 cycles, 300s elapsed, and 0.0% CPU!
     let orphan_like_mcp = RawProcessInfo {
-        command_line: Some("node.exe @modelcontextprotocol/server-git --transport stdio".to_string()),
+        command_line: Some(
+            "node.exe @modelcontextprotocol/server-git --transport stdio".to_string(),
+        ),
         ..make_proc(4001, 500, None, "node.exe")
     };
     let mut cpu = HashMap::new();
@@ -862,7 +888,13 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
 
     let mut reg = SessionRegistry::in_memory();
     for _ in 0..3 {
-        let out = reaper.tick_with_cpu(&[orphan_like_mcp.clone()], &reg, &allowlist, &clock, Some(&cpu));
+        let out = reaper.tick_with_cpu(
+            std::slice::from_ref(&orphan_like_mcp),
+            &reg,
+            &allowlist,
+            &clock,
+            Some(&cpu),
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].state, OrphanState::SuspectedOrphan);
         clock.advance_secs(150);
@@ -882,7 +914,9 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
     )
     .unwrap();
     let codex_mcp = RawProcessInfo {
-        command_line: Some("node.exe @modelcontextprotocol/server-fetch --transport stdio".to_string()),
+        command_line: Some(
+            "node.exe @modelcontextprotocol/server-fetch --transport stdio".to_string(),
+        ),
         ..make_proc(4101, 1_100, Some(4100), "node.exe")
     };
     handle_hook_stop(
@@ -900,8 +934,11 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
     .unwrap();
 
     for _ in 0..3 {
-        let out = reaper.tick(&[codex_mcp.clone()], &reg, &allowlist, &clock);
-        let entry = out.iter().find(|c| c.identity == codex_mcp.identity).unwrap();
+        let out = reaper.tick(std::slice::from_ref(&codex_mcp), &reg, &allowlist, &clock);
+        let entry = out
+            .iter()
+            .find(|c| c.identity == codex_mcp.identity)
+            .unwrap();
         assert_eq!(entry.state, OrphanState::SuspectedOrphan);
         assert!(entry.reason.contains("cierre de sesión no confirmado"));
         clock.advance_secs(130);
@@ -915,8 +952,16 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
         env_vars: vec![("ORCA_SESSION_ID".to_string(), "orca-9".to_string())],
         ..make_proc(4201, 2_000, Some(4200), "python.exe")
     };
-    let r1 = reaper.tick(&[reused_parent.clone(), orca_child.clone()], &reg, &allowlist, &clock);
-    let r1_item = r1.iter().find(|c| c.identity == orca_child.identity).unwrap();
+    let r1 = reaper.tick(
+        &[reused_parent.clone(), orca_child.clone()],
+        &reg,
+        &allowlist,
+        &clock,
+    );
+    let r1_item = r1
+        .iter()
+        .find(|c| c.identity == orca_child.identity)
+        .unwrap();
     assert_eq!(r1_item.state, OrphanState::SuspectedOrphan);
     assert!(r1_item
         .evidence
@@ -924,8 +969,16 @@ fn reaper_handles_missing_ppid_alone_pid_reuse_and_unconfirmed_close_conservativ
         .any(|e| e.contains("pid_reused=true")));
 
     clock.advance_secs(125);
-    let r2 = reaper.tick(&[reused_parent, orca_child.clone()], &reg, &allowlist, &clock);
-    let r2_item = r2.iter().find(|c| c.identity == orca_child.identity).unwrap();
+    let r2 = reaper.tick(
+        &[reused_parent, orca_child.clone()],
+        &reg,
+        &allowlist,
+        &clock,
+    );
+    let r2_item = r2
+        .iter()
+        .find(|c| c.identity == orca_child.identity)
+        .unwrap();
     assert_eq!(r2_item.state, OrphanState::ConfirmedOrphan);
 }
 
@@ -993,7 +1046,9 @@ fn reaper_protects_allowlist_session0_active_shared_and_access_denied() {
         ..make_proc(601, 20, Some(500), "custom-svc.exe")
     };
     let shared_mcp = RawProcessInfo {
-        command_line: Some("node.exe @modelcontextprotocol/server-memory --transport stdio".to_string()),
+        command_line: Some(
+            "node.exe @modelcontextprotocol/server-memory --transport stdio".to_string(),
+        ),
         ..make_proc(6001, 1_500, Some(6000), "node.exe")
     };
     let access_denied_proc = RawProcessInfo {
@@ -1003,7 +1058,9 @@ fn reaper_protects_allowlist_session0_active_shared_and_access_denied() {
         ..make_proc(6003, 1_700, Some(6000), "node.exe")
     };
     let claude_orphan = RawProcessInfo {
-        command_line: Some("node.exe @modelcontextprotocol/server-fs --transport stdio".to_string()),
+        command_line: Some(
+            "node.exe @modelcontextprotocol/server-fs --transport stdio".to_string(),
+        ),
         ..make_proc(6002, 1_600, Some(6000), "node.exe")
     };
 
@@ -1060,7 +1117,9 @@ fn reaper_protects_allowlist_session0_active_shared_and_access_denied() {
         OrphanReaper::reconcile_missing_active_roots(&mut reg, &snapshot, &clock).unwrap();
     assert_eq!(transitioned.len(), 1);
     assert_eq!(
-        reg.get(&SessionId::parse("codex-active").unwrap()).unwrap().state,
+        reg.get(&SessionId::parse("codex-active").unwrap())
+            .unwrap()
+            .state,
         SessionLifecycleState::UnconfirmedClose
     );
 }
@@ -1118,25 +1177,25 @@ fn end_to_end_claude_hook_mcp_stdio_and_child_pid_reuse_reset() {
         },
     )
     .unwrap();
-    assert_eq!(stop_out.session.state, SessionLifecycleState::HasPendingRemnants);
+    assert_eq!(
+        stop_out.session.state,
+        SessionLifecycleState::HasPendingRemnants
+    );
     assert_eq!(stop_out.session.tracked_children, vec![mcp_id]);
 
     // Cycle 1 & 2 -> SuspectedOrphan; Cycle 3 + >=90s grace (mcp-server grace = 90s) -> ConfirmedOrphan!
-    let c1 = reaper.tick(&[mcp_proc.clone()], &reg, &allowlist, &clock);
+    let c1 = reaper.tick(std::slice::from_ref(&mcp_proc), &reg, &allowlist, &clock);
     assert_eq!(c1[0].state, OrphanState::SuspectedOrphan);
     assert_eq!(c1[0].event_detected_at, stop_time);
 
     clock.advance_secs(50);
-    let c2 = reaper.tick(&[mcp_proc.clone()], &reg, &allowlist, &clock);
+    let c2 = reaper.tick(std::slice::from_ref(&mcp_proc), &reg, &allowlist, &clock);
     assert_eq!(c2[0].state, OrphanState::SuspectedOrphan);
 
     clock.advance_secs(45);
     let c3 = reaper.tick(&[mcp_proc], &reg, &allowlist, &clock);
     assert_eq!(c3[0].state, OrphanState::ConfirmedOrphan);
-    assert_eq!(
-        c3[0].attribution.as_ref().unwrap().tool_id,
-        "mcp-server"
-    );
+    assert_eq!(c3[0].attribution.as_ref().unwrap().tool_id, "mcp-server");
 
     // 2. Child PID reuse: PID 7101 exits and a NEW process reuses PID 7101 with newer creation_time!
     clock.advance_secs(10);
@@ -1148,7 +1207,7 @@ fn end_to_end_claude_hook_mcp_stdio_and_child_pid_reuse_reset() {
         ),
         ..make_proc(7101, 9_999, Some(7100), "node.exe")
     };
-    let reused_out = reaper.tick(&[reused_mcp.clone()], &reg, &allowlist, &clock);
+    let reused_out = reaper.tick(std::slice::from_ref(&reused_mcp), &reg, &allowlist, &clock);
     assert_eq!(reused_out[0].identity, reused_mcp.identity);
     assert_eq!(reused_out[0].state, OrphanState::SuspectedOrphan);
     assert_eq!(reused_out[0].event_detected_at, reused_time);
@@ -1186,4 +1245,3 @@ fn end_to_end_claude_hook_mcp_stdio_and_child_pid_reuse_reset() {
         .collect();
     assert!(tmp_leftovers.is_empty());
 }
-

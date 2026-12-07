@@ -49,6 +49,12 @@ try {
         $producedArtifacts.Add($destPath)
     }
 
+    foreach ($noticeName in @("LICENSE", "NOTICE")) {
+        $destPath = Join-Path $resolvedOutDir $noticeName
+        Copy-Item -LiteralPath (Join-Path $repoRoot $noticeName) -Destination $destPath -Force
+        $producedArtifacts.Add($destPath)
+    }
+
     $sbomPath = Join-Path $resolvedOutDir "EasyLocalhost-sbom.cdx.json"
     $sbomGenerated = $false
 

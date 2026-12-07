@@ -54,11 +54,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiPresentationState, sink: &UiCommand
         });
 }
 
-fn render_header_toolbar(
-    ui: &mut egui::Ui,
-    state: &mut UiPresentationState,
-    sink: &UiCommandSink,
-) {
+fn render_header_toolbar(ui: &mut egui::Ui, state: &mut UiPresentationState, sink: &UiCommandSink) {
     Frame::new()
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(1.0, BORDER))
@@ -226,10 +222,7 @@ fn render_grouped_sessions(
             let related_orphans: Vec<&OrphanCandidate> = orphans
                 .iter()
                 .filter(|o| {
-                    o.attribution
-                        .as_ref()
-                        .and_then(|a| a.session_id.as_ref())
-                        == Some(&session.id)
+                    o.attribution.as_ref().and_then(|a| a.session_id.as_ref()) == Some(&session.id)
                         || session.tracked_children.contains(&o.identity)
                 })
                 .collect();
@@ -252,18 +245,13 @@ fn render_session_card(
     let badge = session_state_badge(session.state);
     let session_key = session.id.as_str().to_string();
     let global_tech = state.app_state.ui_mode == UiMode::Technical;
-    let details_open =
-        global_tech || state.expanded_session_details.contains(&session_key);
+    let details_open = global_tech || state.expanded_session_details.contains(&session_key);
     let total_remnant_ram: u64 = related_orphans
         .iter()
         .map(|o| o.ram_bytes)
         .fold(0u64, u64::saturating_add);
 
-    card_frame(
-        details_open,
-        session.state == SessionLifecycleState::Active,
-    )
-    .show(ui, |ui| {
+    card_frame(details_open, session.state == SessionLifecycleState::Active).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(session_tool_label(&session.tool))
@@ -300,7 +288,10 @@ fn render_session_card(
                 format_bytes_binary(total_remnant_ram)
             ));
         } else if !session.tracked_children.is_empty() {
-            summary_parts.push(format!("{} subprocesos seguidos", session.tracked_children.len()));
+            summary_parts.push(format!(
+                "{} subprocesos seguidos",
+                session.tracked_children.len()
+            ));
         }
         ui.label(
             RichText::new(summary_parts.join(" · "))

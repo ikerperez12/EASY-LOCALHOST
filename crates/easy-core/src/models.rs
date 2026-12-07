@@ -187,7 +187,9 @@ pub enum PortStatus {
 }
 
 /// Confidence level assigned to project root resolution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectConfidence {
     #[default]
@@ -962,10 +964,9 @@ impl CleanupOutcome {
         before: &SystemMemoryMetrics,
         after: &SystemMemoryMetrics,
     ) -> Self {
-        let avail_delta = (after.available_physical_bytes as i128)
-            - (before.available_physical_bytes as i128);
-        let commit_delta =
-            (after.commit_total_bytes as i128) - (before.commit_total_bytes as i128);
+        let avail_delta =
+            (after.available_physical_bytes as i128) - (before.available_physical_bytes as i128);
+        let commit_delta = (after.commit_total_bytes as i128) - (before.commit_total_bytes as i128);
 
         Self {
             attributed_private_bytes_before,
@@ -1116,9 +1117,8 @@ mod tests {
             "apps\\web\\server.js".to_string(),
         ];
 
-        let found = port.command_file_path_with(|p| {
-            p == Path::new(r"C:\work\mono\apps\web\server.js")
-        });
+        let found =
+            port.command_file_path_with(|p| p == Path::new(r"C:\work\mono\apps\web\server.js"));
         assert_eq!(
             found,
             Some(PathBuf::from(r"C:\work\mono\apps\web\server.js"))
@@ -1162,7 +1162,10 @@ mod tests {
             fallback_used: true,
         };
         assert_eq!(probe.to_health_status(), HealthStatus::HttpOk(200));
-        assert_eq!(probe.to_health_status().to_port_status(), PortStatus::Active);
+        assert_eq!(
+            probe.to_health_status().to_port_status(),
+            PortStatus::Active
+        );
     }
 
     #[test]

@@ -81,18 +81,13 @@ impl AiFingerprintEngine {
     ) -> Vec<AiAttribution> {
         let pid_index = build_pid_index(all_processes);
         let ancestor_chain = collect_verified_ancestors(proc, &pid_index);
-        let ancestor_names: Vec<String> = ancestor_chain
-            .iter()
-            .map(|p| p.name.clone())
-            .collect();
+        let ancestor_names: Vec<String> = ancestor_chain.iter().map(|p| p.name.clone()).collect();
         let child_names = collect_direct_child_names(proc, all_processes);
 
-        let direct_session = registry.and_then(|reg| {
-            find_direct_session_link(proc, &ancestor_chain, reg)
-        });
-        let workspace_session = registry.and_then(|reg| {
-            find_workspace_session_hint(proc.cwd.as_deref(), reg)
-        });
+        let direct_session =
+            registry.and_then(|reg| find_direct_session_link(proc, &ancestor_chain, reg));
+        let workspace_session =
+            registry.and_then(|reg| find_workspace_session_hint(proc.cwd.as_deref(), reg));
 
         let sanitized_cmd = proc.command_line.as_deref().map(sanitize_command_line);
         let base_ctx = ProcessFingerprintContext {
@@ -113,12 +108,8 @@ impl AiFingerprintEngine {
         let mut scored: Vec<(RankedMatchKey, AiAttribution)> = Vec::new();
 
         for rule in &self.config.signatures {
-            let rule_session_id = resolve_rule_session_id(
-                rule,
-                proc.identity,
-                direct_session,
-                &base_ctx,
-            );
+            let rule_session_id =
+                resolve_rule_session_id(rule, proc.identity, direct_session, &base_ctx);
 
             let mut rule_ctx = base_ctx.clone();
             rule_ctx.tracked_session_id = rule_session_id.clone();

@@ -146,7 +146,8 @@ impl MemoryProvider for WindowsMemoryProvider {
                 }
                 Err(WindowsError::AccessDenied { .. }) => {
                     return Ok(SmartTrimOutcome::SkippedProtected {
-                        reason: "access denied while inspecting target process identity".to_string(),
+                        reason: "access denied while inspecting target process identity"
+                            .to_string(),
                     });
                 }
                 Err(err) => return Err(err.into()),
@@ -200,7 +201,8 @@ impl MemoryProvider for WindowsMemoryProvider {
         // and `PROCESS_QUERY_LIMITED_INFORMATION` rights.
         let ok = unsafe { EmptyWorkingSet(trim_handle.as_raw()) };
         if ok == 0 {
-            let err = WindowsError::from_last_error("EmptyWorkingSet", format!("pid={}", identity.pid));
+            let err =
+                WindowsError::from_last_error("EmptyWorkingSet", format!("pid={}", identity.pid));
             return Ok(SmartTrimOutcome::Failed {
                 reason: err.to_string(),
             });
@@ -257,7 +259,9 @@ mod tests {
             .into_iter()
             .find(|p| p.identity.pid == self_pid)
             .unwrap();
-        let self_outcome = mem.trim_working_set(self_info.identity, &allowlist).unwrap();
+        let self_outcome = mem
+            .trim_working_set(self_info.identity, &allowlist)
+            .unwrap();
         assert!(matches!(
             self_outcome,
             SmartTrimOutcome::SkippedProtected { .. }
@@ -326,7 +330,9 @@ mod tests {
             Err(EasyError::ProcessIdentityMismatch { .. })
         ));
 
-        let trimmed = mem.trim_working_set(child_info.identity, &allowlist).unwrap();
+        let trimmed = mem
+            .trim_working_set(child_info.identity, &allowlist)
+            .unwrap();
         assert!(
             matches!(trimmed, SmartTrimOutcome::Trimmed { working_set_before, .. } if working_set_before > 0),
             "expected Trimmed outcome, got {trimmed:?}"

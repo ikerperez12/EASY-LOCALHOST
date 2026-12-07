@@ -48,7 +48,10 @@ pub(crate) fn normalized_exe_candidates(name: &str, exe_path: Option<&Path>) -> 
     if !primary.is_empty() {
         candidates.push(primary);
     }
-    if let Some(file_name) = exe_path.and_then(|p| p.file_name()).and_then(|s| s.to_str()) {
+    if let Some(file_name) = exe_path
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str())
+    {
         let from_path = file_name.trim().to_ascii_lowercase();
         if !from_path.is_empty() && !candidates.contains(&from_path) {
             candidates.push(from_path);
@@ -192,6 +195,10 @@ pub(crate) fn select_graceful_method(
 }
 
 /// Builds a cycle-safe, root-to-child [`ClosePlan`] previewing the root and every child/helper process.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "call sites specify each protection input explicitly"
+)]
 pub(crate) fn build_close_plan_from_tree(
     tree: &ProcessNode,
     allowlist: &ImmutableSystemAllowlist,

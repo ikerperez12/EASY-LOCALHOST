@@ -145,12 +145,8 @@ impl OrphanReaper {
 
         let mut transitioned = Vec::with_capacity(active_missing.len());
         for (id, children) in active_missing {
-            let _ = registry.reconcile_closure(
-                &id,
-                CloseConfirmation::Unconfirmed,
-                children,
-                now,
-            )?;
+            let _ =
+                registry.reconcile_closure(&id, CloseConfirmation::Unconfirmed, children, now)?;
             transitioned.push(id);
         }
         if !transitioned.is_empty() {
@@ -183,7 +179,8 @@ impl OrphanReaper {
         self.cycle_id = self.cycle_id.saturating_add(1);
         let now = clock.now_utc();
 
-        let mut live_by_pid: HashMap<u32, &RawProcessInfo> = HashMap::with_capacity(processes.len());
+        let mut live_by_pid: HashMap<u32, &RawProcessInfo> =
+            HashMap::with_capacity(processes.len());
         let mut live_by_identity: HashMap<ProcessIdentity, &RawProcessInfo> =
             HashMap::with_capacity(processes.len());
         for proc in processes {
@@ -204,27 +201,23 @@ impl OrphanReaper {
             let parent_status = self.evaluate_parent_status(proc, &live_by_pid);
             let ancestors = collect_verified_ancestors(proc, &live_by_pid);
 
-            let active_session = find_session_by_state(
-                proc,
-                &ancestors,
-                &live_by_pid,
-                registry,
-                |s| s.state == SessionLifecycleState::Active,
-            );
-            let ended_session = find_session_by_state(
-                proc,
-                &ancestors,
-                &live_by_pid,
-                registry,
-                |s| s.state != SessionLifecycleState::Active,
-            );
+            let active_session =
+                find_session_by_state(proc, &ancestors, &live_by_pid, registry, |s| {
+                    s.state == SessionLifecycleState::Active
+                });
+            let ended_session =
+                find_session_by_state(proc, &ancestors, &live_by_pid, registry, |s| {
+                    s.state != SessionLifecycleState::Active
+                });
 
             // Kernel pseudo-processes (Idle/System) are skipped in full scans unless bound to a session.
             if (pid == 0 || pid == 4) && active_session.is_none() && ended_session.is_none() {
                 continue;
             }
 
-            let attribution = self.engine.attribute_process(proc, processes, Some(registry));
+            let attribution = self
+                .engine
+                .attribute_process(proc, processes, Some(registry));
             let allowlist_reason = allowlist.is_protected(
                 pid,
                 proc.windows_session_id,
@@ -289,21 +282,15 @@ impl OrphanReaper {
         }
         let parent_status = self.evaluate_parent_status(proc, &live_by_pid);
         let ancestors = collect_verified_ancestors(proc, &live_by_pid);
-        let active_session = find_session_by_state(
-            proc,
-            &ancestors,
-            &live_by_pid,
-            registry,
-            |s| s.state == SessionLifecycleState::Active,
-        );
-        let ended_session = find_session_by_state(
-            proc,
-            &ancestors,
-            &live_by_pid,
-            registry,
-            |s| s.state != SessionLifecycleState::Active,
-        );
-        let attribution = self.engine.attribute_process(proc, snapshot, Some(registry));
+        let active_session = find_session_by_state(proc, &ancestors, &live_by_pid, registry, |s| {
+            s.state == SessionLifecycleState::Active
+        });
+        let ended_session = find_session_by_state(proc, &ancestors, &live_by_pid, registry, |s| {
+            s.state != SessionLifecycleState::Active
+        });
+        let attribution = self
+            .engine
+            .attribute_process(proc, snapshot, Some(registry));
         let allowlist_reason = allowlist.is_protected(
             proc.identity.pid,
             proc.windows_session_id,
@@ -427,11 +414,8 @@ impl OrphanReaper {
             })
             .clone();
 
-        let grace_period_secs = resolve_grace_period_secs(
-            &self.config,
-            &self.engine,
-            attribution.as_ref(),
-        );
+        let grace_period_secs =
+            resolve_grace_period_secs(&self.config, &self.engine, attribution.as_ref());
 
         let elapsed_secs = now
             .signed_duration_since(observation.event_detected_at)
@@ -445,19 +429,19 @@ impl OrphanReaper {
 
         let access_degraded =
             !proc.is_accessible || proc.peb_read_degraded || !proc.identity.is_verified();
-        let is_protected = allowlist_reason.is_some()
-            || active_session.is_some()
-            || access_degraded;
+        let is_protected =
+            allowlist_reason.is_some() || active_session.is_some() || access_degraded;
 
-        let session_is_unconfirmed = ended_session
-            .is_some_and(|s| s.state == SessionLifecycleState::UnconfirmedClose);
+        let session_is_unconfirmed =
+            ended_session.is_some_and(|s| s.state == SessionLifecycleState::UnconfirmedClose);
         let confirmed_session_end = ended_session.is_some_and(|s| {
             matches!(
                 s.state,
                 SessionLifecycleState::ClosedCleanly | SessionLifecycleState::HasPendingRemnants
             )
         });
-        let verified_parent_gone = matches!(parent_status, ParentStatus::VerifiedDisappeared { .. });
+        let verified_parent_gone =
+            matches!(parent_status, ParentStatus::VerifiedDisappeared { .. });
         let parent_missing = !matches!(parent_status, ParentStatus::Alive(_));
 
         let has_ai_or_session_attribution = attribution.is_some() || confirmed_session_end;
@@ -575,9 +559,10 @@ where
             return true;
         }
         if let Some(root) = session.root_identity {
-            let pid_reused_by_unrelated_live_parent = live_by_pid
-                .get(&root.pid)
-                .is_some_and(|live| !root.matches_live(live.identity.pid, live.identity.creation_time));
+            let pid_reused_by_unrelated_live_parent =
+                live_by_pid.get(&root.pid).is_some_and(|live| {
+                    !root.matches_live(live.identity.pid, live.identity.creation_time)
+                });
 
             if !pid_reused_by_unrelated_live_parent
                 && proc.parent_pid == Some(root.pid)
@@ -627,9 +612,7 @@ fn build_human_reason(
     match state {
         OrphanState::Protected => {
             if let Some(reason) = allowlist_reason {
-                return format!(
-                    "Proceso protegido del sistema ({reason}); cierre bloqueado."
-                );
+                return format!("Proceso protegido del sistema ({reason}); cierre bloqueado.");
             }
             if let Some(active) = active_session {
                 return format!(

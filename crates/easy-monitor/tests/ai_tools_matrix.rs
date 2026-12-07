@@ -14,15 +14,16 @@ use std::time::Duration;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use easy_core::{
-    immutable_system_allowlist, load_embedded_background_apps, sanitize_command_line,
-    AuditConfig, AuditLogger, BackgroundAppEntry, CleanupOutcome, Clock,
-    ClosePlan, EasyResult, HookCompatibility, ImmutableSystemAllowlist, JobController,
-    MemoryCleanupLevel, OrphanCandidate, OrphanState, ProcessIdentity,
-    ProcessMemoryMetrics, ProcessNode, ProcessProvider, RawProcessInfo, SessionId,
-    SessionLifecycleState, SessionSource, SessionTool, SystemMemoryMetrics,
-    TreeCloseResult,
+    immutable_system_allowlist, load_embedded_background_apps, sanitize_command_line, AuditConfig,
+    AuditLogger, BackgroundAppEntry, CleanupOutcome, Clock, ClosePlan, EasyResult,
+    HookCompatibility, ImmutableSystemAllowlist, JobController, MemoryCleanupLevel,
+    OrphanCandidate, OrphanState, ProcessIdentity, ProcessMemoryMetrics, ProcessNode,
+    ProcessProvider, RawProcessInfo, SessionId, SessionLifecycleState, SessionSource, SessionTool,
+    SystemMemoryMetrics, TreeCloseResult,
 };
-use easy_monitor::{HonestMemoryReport, MemoryRecoveryService, PostSessionPlanRequest, SmartTrimTarget};
+use easy_monitor::{
+    HonestMemoryReport, MemoryRecoveryService, PostSessionPlanRequest, SmartTrimTarget,
+};
 use easy_sessions::{
     default_hook_matrix, handle_hook_start, handle_hook_stop, parse_native_hook_payload,
     AiFingerprintEngine, HookInstaller, HookStartInput, HookStopInput, ManagedSessionLauncher,
@@ -50,7 +51,8 @@ impl TestClock {
 
     fn advance_secs(&self, secs: u64) {
         self.epoch_secs.fetch_add(secs, Ordering::SeqCst);
-        self.mono_ms.fetch_add(secs.saturating_mul(1_000), Ordering::SeqCst);
+        self.mono_ms
+            .fetch_add(secs.saturating_mul(1_000), Ordering::SeqCst);
     }
 }
 
@@ -309,7 +311,12 @@ fn matrix_1_hook_compatibility_enforcement_repo_guard_and_rollback() {
         .unwrap();
     assert!(repo_preview.requires_repo_authorization);
     assert!(matches!(
-        installer.install(&SessionTool::ClaudeCode, Some(&repo_hook_path), None, &clock),
+        installer.install(
+            &SessionTool::ClaudeCode,
+            Some(&repo_hook_path),
+            None,
+            &clock
+        ),
         Err(SessionsError::RepositoryProtectionBlocked { .. })
     ));
     assert!(!repo_hook_path.exists());
@@ -379,7 +386,16 @@ fn matrix_2_real_windows_job_wrap_containment_and_escape_recovery_across_all_4_t
     let in_job_child_id = ProcessIdentity::new(4101, 101).unwrap();
     let escaped_child_id = ProcessIdentity::new(4102, 102).unwrap();
 
-    let root_proc = make_proc(4100, 100, Some(1), "orca.exe", None, Some("orca.exe"), None, &[]);
+    let root_proc = make_proc(
+        4100,
+        100,
+        Some(1),
+        "orca.exe",
+        None,
+        Some("orca.exe"),
+        None,
+        &[],
+    );
     let in_job_proc = make_proc(4101, 101, Some(4100), "python.exe", None, None, None, &[]);
     let escaped_proc = make_proc(
         4102,
@@ -409,13 +425,17 @@ fn matrix_2_real_windows_job_wrap_containment_and_escape_recovery_across_all_4_t
     let job_name = session.job_object_name.clone().unwrap();
     mock_jobs.insert_member(&job_name, in_job_child_id);
 
-    let recon = mock_launcher.reconcile_session(&mut registry, &sid_escape).unwrap();
+    let recon = mock_launcher
+        .reconcile_session(&mut registry, &sid_escape)
+        .unwrap();
     assert_eq!(recon.job_children, vec![in_job_child_id]);
     assert_eq!(recon.escaped_children, vec![escaped_child_id]);
 
     // Closing the Job kills in-job processes, leaving escaped_child_id alive -> HasPendingRemnants
     mock_procs.set(vec![escaped_proc]);
-    let close_rep = mock_launcher.close_session(&mut registry, &sid_escape).unwrap();
+    let close_rep = mock_launcher
+        .close_session(&mut registry, &sid_escape)
+        .unwrap();
     assert_eq!(close_rep.state, SessionLifecycleState::HasPendingRemnants);
     assert_eq!(close_rep.escaped_children, vec![escaped_child_id]);
 
@@ -423,10 +443,18 @@ fn matrix_2_real_windows_job_wrap_containment_and_escape_recovery_across_all_4_t
     let sid_crash = SessionId::parse("wrap-unconfirmed-crash").unwrap();
     let root_crash_id = ProcessIdentity::new(4200, 200).unwrap();
     let _ = mock_launcher
-        .start_wrapped_session(&mut registry, SessionTool::Antigravity, root_crash_id, None, Some(sid_crash.clone()))
+        .start_wrapped_session(
+            &mut registry,
+            SessionTool::Antigravity,
+            root_crash_id,
+            None,
+            Some(sid_crash.clone()),
+        )
         .unwrap();
     mock_procs.set(Vec::new());
-    let crash_rep = mock_launcher.reconcile_session(&mut registry, &sid_crash).unwrap();
+    let crash_rep = mock_launcher
+        .reconcile_session(&mut registry, &sid_crash)
+        .unwrap();
     assert!(!crash_rep.root_alive);
     assert_eq!(crash_rep.state, SessionLifecycleState::UnconfirmedClose);
 }
@@ -662,7 +690,7 @@ fn matrix_4_conservative_grace_window_multi_tick_and_unconfirmed_close_per_tool(
         let mut direct_reaper = reaper.clone();
         let direct_active = direct_reaper.evaluate_process(
             &child_proc,
-            &[child_proc.clone()],
+            std::slice::from_ref(&child_proc),
             &registry,
             &allowlist,
             &clock,
@@ -692,7 +720,13 @@ fn matrix_4_conservative_grace_window_multi_tick_and_unconfirmed_close_per_tool(
         // Tick 1 at t = event_detected_at: must be SuspectedOrphan
         let mut cpu = HashMap::new();
         cpu.insert(child_id, 0.0f32); // 0% CPU must never force ConfirmedOrphan
-        let c1 = reaper.tick_with_cpu(&[child_proc.clone()], &registry, &allowlist, &clock, Some(&cpu));
+        let c1 = reaper.tick_with_cpu(
+            std::slice::from_ref(&child_proc),
+            &registry,
+            &allowlist,
+            &clock,
+            Some(&cpu),
+        );
         assert_eq!(c1.len(), 1);
         assert_eq!(c1[0].state, OrphanState::SuspectedOrphan);
         assert_eq!(c1[0].grace_period_secs, *expected_grace);
@@ -700,12 +734,24 @@ fn matrix_4_conservative_grace_window_multi_tick_and_unconfirmed_close_per_tool(
 
         // Tick 2 after grace elapsed (cycle 2 < required 3): STILL SuspectedOrphan
         clock.advance_secs(expected_grace + 5);
-        let c2 = reaper.tick_with_cpu(&[child_proc.clone()], &registry, &allowlist, &clock, Some(&cpu));
+        let c2 = reaper.tick_with_cpu(
+            std::slice::from_ref(&child_proc),
+            &registry,
+            &allowlist,
+            &clock,
+            Some(&cpu),
+        );
         assert_eq!(c2[0].state, OrphanState::SuspectedOrphan);
 
         // Tick 3 (cycle 3/3 + grace elapsed): NOW ConfirmedOrphan
         clock.advance_secs(2);
-        let c3 = reaper.tick_with_cpu(&[child_proc.clone()], &registry, &allowlist, &clock, Some(&cpu));
+        let c3 = reaper.tick_with_cpu(
+            std::slice::from_ref(&child_proc),
+            &registry,
+            &allowlist,
+            &clock,
+            Some(&cpu),
+        );
         assert_eq!(c3[0].state, OrphanState::ConfirmedOrphan);
 
         // UnconfirmedClose variant: stays SuspectedOrphan even after grace + 3 ticks!
@@ -741,7 +787,12 @@ fn matrix_4_conservative_grace_window_multi_tick_and_unconfirmed_close_per_tool(
             } else {
                 clock.advance_secs(2);
             }
-            let list = unconf_reaper.tick(&[unconf_proc.clone()], &registry, &allowlist, &clock);
+            let list = unconf_reaper.tick(
+                std::slice::from_ref(&unconf_proc),
+                &registry,
+                &allowlist,
+                &clock,
+            );
             assert_eq!(
                 list[0].state,
                 OrphanState::SuspectedOrphan,
@@ -767,7 +818,12 @@ fn matrix_4_conservative_grace_window_multi_tick_and_unconfirmed_close_per_tool(
     );
     for _ in 0..4 {
         clock.advance_secs(100);
-        let out = mcp_reaper.tick(&[mcp_orphan.clone()], &empty_reg, &allowlist, &clock);
+        let out = mcp_reaper.tick(
+            std::slice::from_ref(&mcp_orphan),
+            &empty_reg,
+            &allowlist,
+            &clock,
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].state, OrphanState::SuspectedOrphan);
     }
@@ -850,8 +906,17 @@ fn matrix_5_hook_privacy_minimization_and_sanitize_command_line_secret_stripping
     // Command-line secret stripping across OrphanCandidate & AuditLogger
     let secret_cmd = r#"node.exe mcp-server --transport stdio --api-key=sk-ant-12345 --token tok_secret OPENAI_API_KEY=sk-openai-999 -H "Authorization: Bearer jwt_secret_token" https://alice:hunter2@db.internal:5432/app"#;
     let sanitized = sanitize_command_line(secret_cmd);
-    for secret in ["sk-ant-12345", "tok_secret", "sk-openai-999", "jwt_secret_token", "alice:hunter2"] {
-        assert!(!sanitized.contains(secret), "secret '{secret}' leaked in sanitized cmd");
+    for secret in [
+        "sk-ant-12345",
+        "tok_secret",
+        "sk-openai-999",
+        "jwt_secret_token",
+        "alice:hunter2",
+    ] {
+        assert!(
+            !sanitized.contains(secret),
+            "secret '{secret}' leaked in sanitized cmd"
+        );
     }
     assert!(sanitized.contains("--transport stdio"));
     assert!(sanitized.contains("[REDACTED]"));
@@ -908,15 +973,29 @@ fn matrix_6_v410_to_v420_three_metric_memory_cleanup_and_real_process_close() {
         ..before
     };
     let report = HonestMemoryReport::from_snapshots(380 * 1024 * 1024, &before, &after);
-    assert_eq!(report.outcome.attributed_private_bytes_before, 380 * 1024 * 1024);
-    assert_eq!(report.outcome.system_available_delta_bytes, -(16 * 1024 * 1024));
-    assert_eq!(report.outcome.system_commit_delta_bytes, -(420 * 1024 * 1024));
-    assert!(report.technical_summary().contains("attributed_private_bytes_before=398458880 B"));
+    assert_eq!(
+        report.outcome.attributed_private_bytes_before,
+        380 * 1024 * 1024
+    );
+    assert_eq!(
+        report.outcome.system_available_delta_bytes,
+        -(16 * 1024 * 1024)
+    );
+    assert_eq!(
+        report.outcome.system_commit_delta_bytes,
+        -(420 * 1024 * 1024)
+    );
+    assert!(report
+        .technical_summary()
+        .contains("attributed_private_bytes_before=398458880 B"));
     assert!(report.human_summary().contains("380.0 MB"));
 
     // Part B: End-to-end real Windows child termination through MemoryRecoveryService::execute_post_session_plan
     let mut real_child = Command::new("python")
-        .args(["-c", "import time; buf = bytearray(8 * 1024 * 1024); time.sleep(20)"])
+        .args([
+            "-c",
+            "import time; buf = bytearray(8 * 1024 * 1024); time.sleep(20)",
+        ])
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())

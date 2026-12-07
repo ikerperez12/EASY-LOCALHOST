@@ -158,12 +158,11 @@ impl AuditLogger {
         self.prune_expired_rotated_files()?;
 
         let sanitized = entry.sanitized();
-        let mut line = serde_json::to_string(&sanitized).map_err(|source| {
-            EasyError::Serialization {
+        let mut line =
+            serde_json::to_string(&sanitized).map_err(|source| EasyError::Serialization {
                 context: "serializing AuditEntry".to_string(),
                 source,
-            }
-        })?;
+            })?;
         line.push('\n');
 
         self.rotate_if_needed(line.len() as u64)?;
@@ -281,7 +280,8 @@ impl AuditLogger {
             let src = self.rotated_path(idx);
             let dst = self.rotated_path(idx + 1);
             if src.exists() {
-                fs::rename(&src, &dst).map_err(|source| EasyError::AuditIo { path: src, source })?;
+                fs::rename(&src, &dst)
+                    .map_err(|source| EasyError::AuditIo { path: src, source })?;
             }
         }
 
@@ -315,10 +315,7 @@ impl AuditLogger {
 
             if let Ok(age) = now.duration_since(modified) {
                 if age > max_age {
-                    fs::remove_file(&path).map_err(|source| EasyError::AuditIo {
-                        path,
-                        source,
-                    })?;
+                    fs::remove_file(&path).map_err(|source| EasyError::AuditIo { path, source })?;
                 }
             }
         }
@@ -509,9 +506,7 @@ fn redact_url_credentials(token: &str) -> String {
     };
     let authority_start = scheme_idx + 3;
     let rest = &token[authority_start..];
-    let authority_end_rel = rest
-        .find(['/', '?', '#'])
-        .unwrap_or(rest.len());
+    let authority_end_rel = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end_rel];
 
     let Some(at_rel) = authority.rfind('@') else {

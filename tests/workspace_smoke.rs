@@ -1,6 +1,4 @@
-use easy_core::{
-    DefaultRuleLoader, HookCompatibility, RuleLoader, SessionTool, SystemClock,
-};
+use easy_core::{DefaultRuleLoader, HookCompatibility, RuleLoader, SessionTool, SystemClock};
 use easy_monitor::build_baseline_snapshot;
 use easy_windows::platform_capability;
 
@@ -13,9 +11,7 @@ fn workspace_crates_wire_cleanly_end_to_end() {
 
     assert_eq!(ai.signatures.len(), 12);
     assert_eq!(bg.apps.len(), 13);
-    assert!(allowlist
-        .is_protected(4, None, "System", None)
-        .is_some());
+    assert!(allowlist.is_protected(4, None, "System", None).is_some());
 
     let clock = SystemClock::new();
     let snapshot = build_baseline_snapshot(&clock);

@@ -115,7 +115,9 @@ pub struct AiSignatureRule {
 impl AiSignatureRule {
     /// Returns `true` if any listed executable is a generic runtime or shell name.
     pub fn contains_generic_executable(&self) -> bool {
-        self.executables.iter().any(|exe| is_generic_executable(exe))
+        self.executables
+            .iter()
+            .any(|exe| is_generic_executable(exe))
     }
 
     /// Returns `true` if the rule declares at least one non-generic discriminator.
@@ -355,7 +357,10 @@ impl ImmutableSystemAllowlist {
         exe_path: Option<&Path>,
     ) -> Option<String> {
         if pid == 0 || pid == 4 {
-            return Some(format!("kernel/system PID {} is permanently protected", pid));
+            return Some(format!(
+                "kernel/system PID {} is permanently protected",
+                pid
+            ));
         }
         if self.self_pid == Some(pid) {
             return Some("EASY-LOCALHOST cannot terminate or trim itself".to_string());
@@ -560,7 +565,10 @@ pub fn validate_background_apps(
 
 /// Parses and validates the embedded default `rules/ai-signatures.toml`.
 pub fn load_embedded_ai_signatures() -> EasyResult<AiSignaturesConfig> {
-    parse_ai_signatures_toml(DEFAULT_AI_SIGNATURES_TOML, "embedded:rules/ai-signatures.toml")
+    parse_ai_signatures_toml(
+        DEFAULT_AI_SIGNATURES_TOML,
+        "embedded:rules/ai-signatures.toml",
+    )
 }
 
 /// Parses and validates the embedded default `rules/background-apps.toml`.

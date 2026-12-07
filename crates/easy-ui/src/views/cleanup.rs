@@ -11,8 +11,8 @@ use crate::state::{
 };
 use crate::theme::{
     card_frame, pill_badge, port_chip, row_frame, styled_button, ButtonVariant, ACCENT,
-    ACCENT_DEEP, BORDER, BORDER_STRONG, DANGER, DANGER_DEEP, SURFACE_CARD, SURFACE_ELEVATED,
-    TEXT, TEXT_MUTED, TEXT_SOFT, UNKNOWN, UNKNOWN_DEEP, WARNING, WARNING_DEEP,
+    ACCENT_DEEP, BORDER, BORDER_STRONG, DANGER, DANGER_DEEP, SURFACE_CARD, SURFACE_ELEVATED, TEXT,
+    TEXT_MUTED, TEXT_SOFT, UNKNOWN, UNKNOWN_DEEP, WARNING, WARNING_DEEP,
 };
 
 /// Renders View 4 — Limpieza Post-Sesión (asistente en 3 bloques, Smart Trim y 3 métricas honestas).

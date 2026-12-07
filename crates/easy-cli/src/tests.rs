@@ -9,11 +9,11 @@ use clap::Parser;
 use easy_core::{
     load_embedded_ai_signatures, load_embedded_background_apps, AiSession, BackgroundAppLevel,
     Clock, ClosePhase, ClosePlan, CloseStepOutcome, CloseStepResult, DefaultRuleLoader,
-    DockerClient, DockerPortMapping, EasyResult, GracefulCloseMethod,
-    ImmutableSystemAllowlist, JobController, MemoryProvider, NetworkProvider, PortHealthProbe,
-    ProcessIdentity, ProcessMemoryMetrics, ProcessNode, ProcessProvider, Protocol,
-    RawListeningSocket, RawProcessInfo, SessionId, SessionLifecycleState, SessionSource,
-    SessionTool, SmartTrimOutcome, SocketAddressKind, SystemMemoryMetrics, TreeCloseResult,
+    DockerClient, DockerPortMapping, EasyResult, GracefulCloseMethod, ImmutableSystemAllowlist,
+    JobController, MemoryProvider, NetworkProvider, PortHealthProbe, ProcessIdentity,
+    ProcessMemoryMetrics, ProcessNode, ProcessProvider, Protocol, RawListeningSocket,
+    RawProcessInfo, SessionId, SessionLifecycleState, SessionSource, SessionTool, SmartTrimOutcome,
+    SocketAddressKind, SystemMemoryMetrics, TreeCloseResult,
 };
 use easy_monitor::{
     BackgroundAppManager, Level2CacheFlushReport, SystemCacheFlushResult, SystemCacheFlusher,
@@ -30,8 +30,8 @@ use crate::cli::{
 use crate::commands::hook::{run_hook_start_with_stdin, run_hook_stop_with_stdin};
 use crate::commands::wrap::{infer_tool_from_command, resolve_wrapped_command};
 use crate::context::{CliEnvironment, CliPaths};
-use crate::error::CliError;
 use crate::dispatch_cli;
+use crate::error::CliError;
 
 #[derive(Debug, Clone)]
 struct FakeClock {
@@ -410,6 +410,10 @@ fn make_proc(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test callers supply the providers they control"
+)]
 fn build_env<'a>(
     processes: &'a FakeProcessProvider,
     network: &'a FakeNetworkProvider,
@@ -615,7 +619,10 @@ async fn projects_scan_and_status_report_three_layer_probe_monorepo_docker_and_s
     assert!(status_val.get("hooks").is_some());
     assert!(status_val.get("memory_summary").is_some());
     assert!(status_val.get("category_attribution").is_some());
-    assert_eq!(status_val["system_memory"]["available_physical_bytes"], 12_000_000_000u64);
+    assert_eq!(
+        status_val["system_memory"]["available_physical_bytes"],
+        12_000_000_000u64
+    );
 }
 
 #[test]
@@ -698,8 +705,12 @@ fn processes_tree_and_orphans_enforce_conservative_classification_and_sanitizati
     assert_eq!(parsed["suspected_orphans"], 1);
     let roots = parsed["roots"].as_array().unwrap();
     // lsass was NOT an orphan candidate, while degraded child linked to ended session is Protected.
-    assert!(roots.iter().any(|n| n["orphan_state"] == "confirmed_orphan"));
-    assert!(roots.iter().any(|n| n["orphan_state"] == "suspected_orphan"));
+    assert!(roots
+        .iter()
+        .any(|n| n["orphan_state"] == "confirmed_orphan"));
+    assert!(roots
+        .iter()
+        .any(|n| n["orphan_state"] == "suspected_orphan"));
     assert!(roots.iter().any(|n| n["orphan_state"] == "protected"));
 }
 
@@ -726,7 +737,11 @@ fn hook_start_stop_fast_and_ignores_prompts_and_transcripts_errata_12() {
     let env = build_env(&procs, &net, &jobs, &mem, None, &clock, &rules, &paths);
 
     let decoy_transcript = tmp.path().join("transcript.jsonl");
-    fs::write(&decoy_transcript, "{\"prompt\":\"SECRET_TRANSCRIPT_TEXT\"}\n").unwrap();
+    fs::write(
+        &decoy_transcript,
+        "{\"prompt\":\"SECRET_TRANSCRIPT_TEXT\"}\n",
+    )
+    .unwrap();
 
     let start_payload = serde_json::json!({
         "hook_event_name": "SessionStart",
@@ -844,7 +859,9 @@ fn hook_installer_dry_run_repo_guard_wrap_only_refusal_and_verify() {
     )
     .unwrap();
     assert!(preview.output.contains("SessionStart"));
-    assert!(preview.output.contains("Requires Explicit Repo Authorization"));
+    assert!(preview
+        .output
+        .contains("Requires Explicit Repo Authorization"));
     assert!(!repo_claude.exists());
 
     let blocked = dispatch_cli(
@@ -980,7 +997,11 @@ fn sessions_terminate_reap_and_reset_require_yes_and_report_all_three_errata_10_
     let jobs = FakeJobController::default();
     let mem = FakeMemoryProvider::new(
         mem_metrics(10_000_000_000, 25_000_000_000, base_time()),
-        mem_metrics(10_520_000_000, 24_350_000_000, base_time() + Duration::seconds(1)),
+        mem_metrics(
+            10_520_000_000,
+            24_350_000_000,
+            base_time() + Duration::seconds(1),
+        ),
         procs.clone(),
     );
     let rules = DefaultRuleLoader::embedded_only();
@@ -1035,8 +1056,12 @@ fn sessions_terminate_reap_and_reset_require_yes_and_report_all_three_errata_10_
     assert!(reset_preview.output.contains("DRY-RUN PREVIEW"));
     assert!(reset_preview.output.contains(SMART_TRIM_HONEST_EXPLANATION));
     assert!(reset_preview.output.contains(LEVEL2_CACHE_FLUSH_WARNING));
-    assert!(reset_preview.output.contains("attributed_private_bytes_before"));
-    assert!(reset_preview.output.contains("system_available_delta_bytes"));
+    assert!(reset_preview
+        .output
+        .contains("attributed_private_bytes_before"));
+    assert!(reset_preview
+        .output
+        .contains("system_available_delta_bytes"));
     assert!(reset_preview.output.contains("system_commit_delta_bytes"));
     assert!(procs.closed_items().is_empty());
 
@@ -1140,7 +1165,11 @@ fn sessions_terminate_dry_run_and_yes_reconcile_registry_and_audit() {
     jobs.assign_to_session_job(&sid, root_id).unwrap();
     let mem = FakeMemoryProvider::new(
         mem_metrics(10_000_000_000, 20_000_000_000, base_time()),
-        mem_metrics(10_180_000_000, 19_800_000_000, base_time() + Duration::seconds(1)),
+        mem_metrics(
+            10_180_000_000,
+            19_800_000_000,
+            base_time() + Duration::seconds(1),
+        ),
         procs.clone(),
     );
     let rules = DefaultRuleLoader::embedded_only();
@@ -1236,9 +1265,13 @@ fn doctor_and_wrap_helpers_validate_environment_and_command_resolution() {
     assert_eq!(doc_val["allowlist_integrity"]["intact"], true);
 
     // Command resolution handles `cmd` and `.cmd` batch shims without failing CreateProcessW.
-    let (resolved_cmd, resolved_args) =
-        resolve_wrapped_command(&["cmd".to_string(), "/c".to_string(), "exit".to_string(), "0".to_string()])
-            .unwrap();
+    let (resolved_cmd, resolved_args) = resolve_wrapped_command(&[
+        "cmd".to_string(),
+        "/c".to_string(),
+        "exit".to_string(),
+        "0".to_string(),
+    ])
+    .unwrap();
     assert!(resolved_cmd
         .file_name()
         .unwrap()

@@ -5,11 +5,11 @@ use chrono::{DateTime, Utc};
 use easy_core::{
     sanitize_command_line, AuditAction, AuditEntry, AuditLogger, BackgroundAppEntry,
     BackgroundAppLevel, CleanupBackgroundAppsBlock, CleanupOrphansBlock, CleanupOutcome,
-    CleanupTrimBlock, ClosePhase, ClosePlan, CloseStepOutcome, CloseStepResult, EasyError,
+    CleanupTrimBlock, Clock, ClosePhase, ClosePlan, CloseStepOutcome, CloseStepResult, EasyError,
     EasyResult, GracefulCloseMethod, ImmutableSystemAllowlist, MemoryCleanupLevel, MemoryProvider,
     OrphanCandidate, OrphanState, PortInfo, PostSessionCleanupPlan, PostSessionCleanupReport,
     ProcessIdentity, ProcessProvider, RawProcessInfo, SessionId, SmartTrimOutcome,
-    SystemMemoryMetrics, TreeCloseResult, Clock,
+    SystemMemoryMetrics, TreeCloseResult,
 };
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -845,10 +845,8 @@ impl MemoryRecoveryService {
         Vec<OrphanCandidate>,
         Vec<(OrphanCandidate, String)>,
     ) {
-        let live_by_id: BTreeMap<ProcessIdentity, &RawProcessInfo> = live_processes
-            .iter()
-            .map(|p| (p.identity, p))
-            .collect();
+        let live_by_id: BTreeMap<ProcessIdentity, &RawProcessInfo> =
+            live_processes.iter().map(|p| (p.identity, p)).collect();
         let approved_suspect_set: BTreeSet<ProcessIdentity> =
             request.approved_suspects.iter().copied().collect();
 
@@ -867,8 +865,7 @@ impl MemoryRecoveryService {
             match self.classify_orphan_for_cleanup(candidate, live_proc) {
                 OrphanCleanupEligibility::PreSelectedConfirmed => {
                     targeted_for_close.insert(candidate.identity);
-                    orphan_private_bytes =
-                        orphan_private_bytes.saturating_add(candidate.ram_bytes);
+                    orphan_private_bytes = orphan_private_bytes.saturating_add(candidate.ram_bytes);
                     selected_orphans.push(candidate.clone());
                 }
                 OrphanCleanupEligibility::ManualReviewSuspect => {
@@ -1103,16 +1100,14 @@ impl MemoryRecoveryService {
         command_line: Option<&str>,
         session_id: Option<SessionId>,
     ) -> MonitorResult<()> {
-        warn!(pid, process_name, reason, "blocked cleanup on protected process");
+        warn!(
+            pid,
+            process_name, reason, "blocked cleanup on protected process"
+        );
         let Some(logger) = &self.audit_logger else {
             return Ok(());
         };
-        let detail = command_line.map(|cmd| {
-            format!(
-                "blocked_cmd={}",
-                sanitize_command_line(cmd)
-            )
-        });
+        let detail = command_line.map(|cmd| format!("blocked_cmd={}", sanitize_command_line(cmd)));
         logger.record(&AuditEntry {
             timestamp,
             session_id,
@@ -1139,11 +1134,9 @@ impl MemoryRecoveryService {
             return Ok(());
         };
         let detail = match sanitized_cmd {
-            Some(cmd) if !cmd.is_empty() => format!(
-                "target={} cmd={}",
-                label,
-                sanitize_command_line(cmd)
-            ),
+            Some(cmd) if !cmd.is_empty() => {
+                format!("target={} cmd={}", label, sanitize_command_line(cmd))
+            }
             _ => format!("target={}", label),
         };
         logger.record(&AuditEntry {
@@ -1265,8 +1258,8 @@ mod tests {
 
     use chrono::Duration;
     use easy_core::{
-        immutable_system_allowlist, load_embedded_background_apps, AuditConfig, ProcessMemoryMetrics,
-        ProcessNode,
+        immutable_system_allowlist, load_embedded_background_apps, AuditConfig,
+        ProcessMemoryMetrics, ProcessNode,
     };
     use tempfile::TempDir;
 
@@ -1658,8 +1651,7 @@ mod tests {
         let id_bg = ProcessIdentity::new(6001, 800).unwrap();
         let id_trim = ProcessIdentity::new(7001, 900).unwrap();
 
-        let orphan_cmd =
-            r#"node.exe mcp.js --api-key=sk-secret-999 --token tok_live_abc https://u:pw@host.local/x"#;
+        let orphan_cmd = r#"node.exe mcp.js --api-key=sk-secret-999 --token tok_live_abc https://u:pw@host.local/x"#;
         let orphan_proc = make_raw_proc(
             id_orphan,
             Some(1),
@@ -1837,8 +1829,11 @@ mod tests {
                 pagefile_bytes: 50_000_000,
             },
         );
-        let memory_provider =
-            FakeMemoryProvider::new(sys_mem(10_000, 20_000, now), sys_mem(10_000, 20_000, now), per_process);
+        let memory_provider = FakeMemoryProvider::new(
+            sys_mem(10_000, 20_000, now),
+            sys_mem(10_000, 20_000, now),
+            per_process,
+        );
 
         // Unselected target must fail immediately before touching MemoryProvider.
         let err = service
@@ -1898,13 +1893,12 @@ mod tests {
             )
             .unwrap();
 
-        assert!(report.explanation.contains("does NOT create new physical RAM"));
+        assert!(report
+            .explanation
+            .contains("does NOT create new physical RAM"));
         assert_eq!(report.trimmed_count, 1);
         assert_eq!(report.working_set_delta_bytes, -150_000_000);
-        assert_eq!(
-            *memory_provider.trim_calls.lock().unwrap(),
-            vec![id_idle]
-        );
+        assert_eq!(*memory_provider.trim_calls.lock().unwrap(), vec![id_idle]);
         assert!(matches!(
             report.results[1].outcome,
             SmartTrimOutcome::SkippedNotIdle
@@ -1990,29 +1984,65 @@ mod tests {
         let id_degraded = ProcessIdentity::new(1300, 30).unwrap();
         let id_protected = ProcessIdentity::new(1400, 40).unwrap();
 
-        let parent_proc =
-            make_raw_proc(id_confirmed, Some(1), "node.exe", 200_000_000, 250_000_000, None);
-        let child_mcp =
-            make_raw_proc(id_child_mcp, Some(1), "python.exe", 80_000_000, 100_000_000, None);
-        let child_ide =
-            make_raw_proc(id_child_ide, Some(1), "Code.exe", 500_000_000, 550_000_000, None);
+        let parent_proc = make_raw_proc(
+            id_confirmed,
+            Some(1),
+            "node.exe",
+            200_000_000,
+            250_000_000,
+            None,
+        );
+        let child_mcp = make_raw_proc(
+            id_child_mcp,
+            Some(1),
+            "python.exe",
+            80_000_000,
+            100_000_000,
+            None,
+        );
+        let child_ide = make_raw_proc(
+            id_child_ide,
+            Some(1),
+            "Code.exe",
+            500_000_000,
+            550_000_000,
+            None,
+        );
 
         let mut parent_node = raw_process_to_node(&parent_proc);
-        parent_node.children = vec![raw_process_to_node(&child_mcp), raw_process_to_node(&child_ide)];
+        parent_node.children = vec![
+            raw_process_to_node(&child_mcp),
+            raw_process_to_node(&child_ide),
+        ];
 
         let mut trees = BTreeMap::new();
         trees.insert(id_confirmed, parent_node);
         let process_provider =
             FakeProcessProvider::new(vec![parent_proc, child_mcp, child_ide], trees);
 
-        let mut degraded_orphan =
-            make_orphan(id_degraded, "node.exe", OrphanState::ConfirmedOrphan, 50_000_000, None);
+        let mut degraded_orphan = make_orphan(
+            id_degraded,
+            "node.exe",
+            OrphanState::ConfirmedOrphan,
+            50_000_000,
+            None,
+        );
         degraded_orphan.peb_read_degraded = true;
 
-        let suspect_orphan =
-            make_orphan(id_suspect, "python.exe", OrphanState::SuspectedOrphan, 90_000_000, None);
-        let protected_orphan =
-            make_orphan(id_protected, "node.exe", OrphanState::Protected, 70_000_000, None);
+        let suspect_orphan = make_orphan(
+            id_suspect,
+            "python.exe",
+            OrphanState::SuspectedOrphan,
+            90_000_000,
+            None,
+        );
+        let protected_orphan = make_orphan(
+            id_protected,
+            "node.exe",
+            OrphanState::Protected,
+            70_000_000,
+            None,
+        );
 
         let preview = service
             .build_post_session_preview(

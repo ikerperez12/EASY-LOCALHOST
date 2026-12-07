@@ -12,9 +12,7 @@ pub mod metrics;
 mod protection;
 pub mod recovery;
 
-pub use background::{
-    BackgroundAppManager, BackgroundAppOverrides, BackgroundAppPlanPreview,
-};
+pub use background::{BackgroundAppManager, BackgroundAppOverrides, BackgroundAppPlanPreview};
 pub use coordinator::{
     BoxFuture, CommandOutcome, NoopCommandHandler, SamplingConfig, SamplingCoordinator,
     SamplingCoordinatorHandle, SnapshotSampler, SyncSnapshotSampler, UiCommandHandler,
@@ -30,11 +28,11 @@ pub use protection::{
     PROTECTED_IDE_EXECUTABLES, PROTECTED_SELF_EXECUTABLES,
 };
 pub use recovery::{
-    DisabledSystemCacheFlusher, Level2CacheFlushConfig, Level2CacheFlushReport,
-    Level2Confirmation, MemoryRecoveryService, OrphanCleanupEligibility,
-    PostSessionDryRunPreview, PostSessionExecuteOptions, PostSessionPlanRequest,
-    SmartTrimReport, SmartTrimTarget, SmartTrimTargetReport, SystemCacheFlushResult,
-    SystemCacheFlusher, LEVEL2_CACHE_FLUSH_WARNING, SMART_TRIM_HONEST_EXPLANATION,
+    DisabledSystemCacheFlusher, Level2CacheFlushConfig, Level2CacheFlushReport, Level2Confirmation,
+    MemoryRecoveryService, OrphanCleanupEligibility, PostSessionDryRunPreview,
+    PostSessionExecuteOptions, PostSessionPlanRequest, SmartTrimReport, SmartTrimTarget,
+    SmartTrimTargetReport, SystemCacheFlushResult, SystemCacheFlusher, LEVEL2_CACHE_FLUSH_WARNING,
+    SMART_TRIM_HONEST_EXPLANATION,
 };
 
 use easy_core::{Clock, RawListeningSocket, SystemMemoryMetrics, SystemSnapshot};

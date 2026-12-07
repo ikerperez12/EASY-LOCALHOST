@@ -41,6 +41,9 @@ pub enum AppError {
     #[error("rejected invalid UI action input: {reason}")]
     InvalidActionInput { reason: String },
 
+    #[error("Level 2 cache purge is unavailable in this build")]
+    Level2Unavailable,
+
     #[error("failed to initialize rolling file logging: {reason}")]
     LoggingInit { reason: String },
 

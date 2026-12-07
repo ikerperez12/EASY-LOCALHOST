@@ -66,10 +66,8 @@ fn run_tree(env: &CliEnvironment<'_>, orphans_only: bool, json: bool) -> CliResu
         .cloned()
         .map(|c| (c.identity, c))
         .collect();
-    let raw_by_id: HashMap<ProcessIdentity, &RawProcessInfo> = live_processes
-        .iter()
-        .map(|p| (p.identity, p))
-        .collect();
+    let raw_by_id: HashMap<ProcessIdentity, &RawProcessInfo> =
+        live_processes.iter().map(|p| (p.identity, p)).collect();
 
     let engine = AiFingerprintEngine::from_loader(env.rules)?;
     let forest = build_process_forest(&live_processes);
@@ -198,11 +196,9 @@ fn build_node_view(
         protected_reason = Some("PEB read degraded; protected against automated close".to_string());
     }
 
-    let attribution = candidate
-        .and_then(|c| c.attribution.clone())
-        .or_else(|| {
-            raw_opt.and_then(|raw| engine.attribute_process(raw, all_processes, Some(registry)))
-        });
+    let attribution = candidate.and_then(|c| c.attribution.clone()).or_else(|| {
+        raw_opt.and_then(|raw| engine.attribute_process(raw, all_processes, Some(registry)))
+    });
 
     let (orphan_state, confidence, explanation, evidence) = if let Some(cand) = candidate {
         (
@@ -256,7 +252,10 @@ fn build_node_view(
         parent_pid: node.parent_pid,
         windows_session_id: node.windows_session_id,
         name: node.name.clone(),
-        exe_path: node.exe_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+        exe_path: node
+            .exe_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
         command_line: node.command_line.as_deref().map(sanitize_command_line),
         peb_read_degraded: node.peb_read_degraded,
         is_accessible,

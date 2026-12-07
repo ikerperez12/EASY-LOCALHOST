@@ -20,8 +20,8 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::SystemServices::{JOB_OBJECT_QUERY, JOB_OBJECT_TERMINATE};
 use windows_sys::Win32::System::Threading::{
-    GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
-    TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 use crate::error::{last_win32_error, WindowsError};
@@ -461,10 +461,15 @@ impl ProcessHandle {
     }
 
     /// Opens the process with limited query rights and verifies `CreationTime` matches `identity`.
-    pub(crate) fn open_verified(identity: ProcessIdentity, access: u32) -> Result<Self, WindowsError> {
-        identity.validate_for_mutation().map_err(|err| WindowsError::InvalidInput {
-            message: err.to_string(),
-        })?;
+    pub(crate) fn open_verified(
+        identity: ProcessIdentity,
+        access: u32,
+    ) -> Result<Self, WindowsError> {
+        identity
+            .validate_for_mutation()
+            .map_err(|err| WindowsError::InvalidInput {
+                message: err.to_string(),
+            })?;
         let proc_handle = Self::open(identity.pid, access | PROCESS_QUERY_LIMITED_INFORMATION)?;
         let live_creation = proc_handle.creation_time()?;
         if !identity.matches_live(identity.pid, live_creation) {

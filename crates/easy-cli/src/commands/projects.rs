@@ -29,7 +29,8 @@ pub fn run(command: ProjectsCommands, env: &CliEnvironment<'_>) -> CliResult<Cli
 fn run_scan(env: &CliEnvironment<'_>, json: bool) -> CliResult<CliExit> {
     let cancel = CancellationToken::new();
     let pipeline = LocalhostPipeline::new();
-    let output = pipeline.run_blocking(env.processes, env.network, env.docker, env.clock, &cancel)?;
+    let output =
+        pipeline.run_blocking(env.processes, env.network, env.docker, env.clock, &cancel)?;
 
     let ports: Vec<PortInfo> = output.ports.into_iter().map(sanitize_port_info).collect();
     let active_count = ports

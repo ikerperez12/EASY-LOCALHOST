@@ -12,8 +12,8 @@ use crate::models::{
 };
 use crate::rules::{
     immutable_system_allowlist, load_embedded_ai_signatures, load_embedded_background_apps,
-    parse_ai_signatures_toml, parse_background_apps_toml, AiSignaturesConfig,
-    BackgroundAppsConfig, ImmutableSystemAllowlist,
+    parse_ai_signatures_toml, parse_background_apps_toml, AiSignaturesConfig, BackgroundAppsConfig,
+    ImmutableSystemAllowlist,
 };
 
 /// Raw process snapshot produced by an OS adapter prior to domain classification.

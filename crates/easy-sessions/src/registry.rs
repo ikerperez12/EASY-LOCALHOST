@@ -262,11 +262,12 @@ impl SessionRegistry {
             minimal_records: self.minimal_records.clone(),
         };
 
-        let serialized =
-            serde_json::to_vec_pretty(&payload).map_err(|err| SessionsError::RegistryPersistence {
+        let serialized = serde_json::to_vec_pretty(&payload).map_err(|err| {
+            SessionsError::RegistryPersistence {
                 path: path.clone(),
                 message: format!("serialization failed: {err}"),
-            })?;
+            }
+        })?;
 
         atomic_write_bytes(path, &serialized)
     }

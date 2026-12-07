@@ -4,12 +4,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use directories::{BaseDirs, ProjectDirs};
 use easy_core::{
     immutable_system_allowlist, load_embedded_ai_signatures, load_embedded_background_apps,
     parse_ai_signatures_toml, parse_background_apps_toml, AiSignaturesConfig, AuditConfig,
-    BackgroundAppsConfig, EasyError, EasyResult, ImmutableSystemAllowlist, RefreshMode,
-    RuleLoader, UiMode,
+    BackgroundAppsConfig, EasyError, EasyResult, ImmutableSystemAllowlist, RefreshMode, RuleLoader,
+    UiMode,
 };
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -45,16 +44,17 @@ pub struct AppPaths {
 impl AppPaths {
     /// Resolves standard local Windows directories without touching any repository files.
     pub fn resolve() -> Self {
-        let base_data = BaseDirs::new()
-            .map(|dirs| dirs.data_local_dir().join("EasyLocalhost"))
+        let base = env::var_os("LOCALAPPDATA")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
             .or_else(|| {
-                ProjectDirs::from("com", "Iker", "EasyLocalhost")
-                    .map(|dirs| dirs.data_local_dir().to_path_buf())
+                env::var_os("USERPROFILE")
+                    .filter(|path| !path.is_empty())
+                    .map(|home| PathBuf::from(home).join("AppData").join("Local"))
             })
-            .or_else(|| env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("EasyLocalhost")))
-            .unwrap_or_else(|| env::temp_dir().join("EasyLocalhost"));
+            .unwrap_or_else(env::temp_dir);
 
-        Self::from_root(base_data)
+        Self::from_root(base.join("EasyLocalhost"))
     }
 
     /// Constructs all application paths beneath `root` (ideal for isolated integration tests).
@@ -208,12 +208,11 @@ impl AppSettings {
     /// Atomically persists settings JSON to `path`.
     pub fn save(&self, path: &Path) -> AppResult<()> {
         let normalized = self.clone().normalized();
-        let json = serde_json::to_vec_pretty(&normalized).map_err(|source| {
-            AppError::Serialization {
+        let json =
+            serde_json::to_vec_pretty(&normalized).map_err(|source| AppError::Serialization {
                 context: format!("serializing settings for '{}'", path.display()),
                 source,
-            }
-        })?;
+            })?;
         atomic_write_file(path, &json)
     }
 }
@@ -362,10 +361,11 @@ impl LayeredRuleLoader {
         for dir in &self.search_dirs {
             let candidate = dir.join(filename);
             if candidate.is_file() {
-                let content = fs::read_to_string(&candidate).map_err(|source| EasyError::RuleIo {
-                    path: candidate.clone(),
-                    source,
-                })?;
+                let content =
+                    fs::read_to_string(&candidate).map_err(|source| EasyError::RuleIo {
+                        path: candidate.clone(),
+                        source,
+                    })?;
                 return Ok(Some((content, candidate.to_string_lossy().into_owned())));
             }
         }

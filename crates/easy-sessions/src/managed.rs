@@ -170,8 +170,12 @@ impl<'a> ManagedSessionLauncher<'a> {
             })
         };
 
-        let job_children =
-            filter_children(&job_members, session.root_identity, &snapshot, !verification_degraded);
+        let job_children = filter_children(
+            &job_members,
+            session.root_identity,
+            &snapshot,
+            !verification_degraded,
+        );
         let escaped_children = detect_escaped_children(
             &snapshot,
             session.root_identity,
@@ -292,8 +296,7 @@ impl<'a> ManagedSessionLauncher<'a> {
             CloseConfirmation::Confirmed
         };
 
-        let next_state =
-            registry.reconcile_closure(session_id, confirmation, remnants, now)?;
+        let next_state = registry.reconcile_closure(session_id, confirmation, remnants, now)?;
         registry.save()?;
 
         Ok(ManagedCloseReport {
@@ -315,12 +318,11 @@ impl<'a> ManagedSessionLauncher<'a> {
         sockets: &[RawListeningSocket],
     ) -> SessionsResult<Vec<u16>> {
         let now = self.clock.now_utc();
-        let session =
-            registry
-                .get(session_id)
-                .ok_or_else(|| SessionsError::SessionNotFound {
-                    session_id: session_id.clone(),
-                })?;
+        let session = registry
+            .get(session_id)
+            .ok_or_else(|| SessionsError::SessionNotFound {
+                session_id: session_id.clone(),
+            })?;
 
         let mut pids = BTreeSet::new();
         if let Some(root) = session.root_identity {

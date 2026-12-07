@@ -201,7 +201,11 @@ fn overlapped_write_all(
         if ok == 0 {
             let code = last_win32_error();
             if code != ERROR_IO_PENDING {
-                return Err(WindowsError::from_win32_code("WriteFile", code, "docker pipe write"));
+                return Err(WindowsError::from_win32_code(
+                    "WriteFile",
+                    code,
+                    "docker pipe write",
+                ));
             }
             // SAFETY: `event.as_raw()` is a valid event handle and waits at most `timeout_ms`.
             let wait_res = unsafe { WaitForSingleObject(event.as_raw(), timeout_ms) };
@@ -214,9 +218,8 @@ fn overlapped_write_all(
                 return Ok(false);
             }
             // SAFETY: Event signaled; retrieve transferred count for this overlapped operation.
-            let res_ok = unsafe {
-                GetOverlappedResult(pipe.as_raw(), &overlapped, &mut bytes_written, 0)
-            };
+            let res_ok =
+                unsafe { GetOverlappedResult(pipe.as_raw(), &overlapped, &mut bytes_written, 0) };
             if res_ok == 0 {
                 return Err(WindowsError::from_last_error(
                     "GetOverlappedResult",
@@ -278,7 +281,11 @@ fn overlapped_read_http_response(
                 continue;
             }
             if code != ERROR_IO_PENDING {
-                return Err(WindowsError::from_win32_code("ReadFile", code, "docker pipe read"));
+                return Err(WindowsError::from_win32_code(
+                    "ReadFile",
+                    code,
+                    "docker pipe read",
+                ));
             }
             // SAFETY: Wait bounded by remaining `< 200ms` deadline.
             let wait_res = unsafe { WaitForSingleObject(event.as_raw(), timeout_ms) };
@@ -294,9 +301,8 @@ fn overlapped_read_http_response(
                 return Ok(None);
             }
             // SAFETY: Event signaled; retrieve completed byte count.
-            let res_ok = unsafe {
-                GetOverlappedResult(pipe.as_raw(), &overlapped, &mut bytes_read, 0)
-            };
+            let res_ok =
+                unsafe { GetOverlappedResult(pipe.as_raw(), &overlapped, &mut bytes_read, 0) };
             if res_ok == 0 {
                 let res_code = last_win32_error();
                 if res_code == ERROR_BROKEN_PIPE {
@@ -433,7 +439,9 @@ struct DockerPortJson {
 }
 
 /// Parses a Docker Engine `/containers/json` response payload into domain [`DockerPortMapping`]s.
-pub(crate) fn parse_docker_containers_json(json_bytes: Vec<u8>) -> EasyResult<Vec<DockerPortMapping>> {
+pub(crate) fn parse_docker_containers_json(
+    json_bytes: Vec<u8>,
+) -> EasyResult<Vec<DockerPortMapping>> {
     let containers: Vec<DockerContainerJson> = match serde_json::from_slice(&json_bytes) {
         Ok(parsed) => parsed,
         Err(err) => {
@@ -485,8 +493,12 @@ mod tests {
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, WriteFile as SyncWriteFile, ReadFile as SyncReadFile};
-    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_TYPE_BYTE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        ReadFile as SyncReadFile, WriteFile as SyncWriteFile, PIPE_ACCESS_DUPLEX,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_TYPE_BYTE,
+    };
 
     use super::*;
 
@@ -494,7 +506,10 @@ mod tests {
 
     fn unique_test_pipe_name() -> String {
         let seq = PIPE_SEQ.fetch_add(1, Ordering::Relaxed);
-        format!(r"\\.\pipe\easy-localhost-test-docker-{}-{seq}", std::process::id())
+        format!(
+            r"\\.\pipe\easy-localhost-test-docker-{}-{seq}",
+            std::process::id()
+        )
     }
 
     #[test]
@@ -526,11 +541,13 @@ mod tests {
             )
         };
         // SAFETY: `CreateNamedPipeW` returned an owned server pipe handle.
-        let server_pipe = unsafe { OwnedHandle::from_raw(server_raw, "test_pipe", "CreateNamedPipeW") }.unwrap();
+        let server_pipe =
+            unsafe { OwnedHandle::from_raw(server_raw, "test_pipe", "CreateNamedPipeW") }.unwrap();
 
         let server_thread = std::thread::spawn(move || {
             // SAFETY: Wait for client connection on `server_pipe`.
-            let connected = unsafe { ConnectNamedPipe(server_pipe.as_raw(), core::ptr::null_mut()) };
+            let connected =
+                unsafe { ConnectNamedPipe(server_pipe.as_raw(), core::ptr::null_mut()) };
             if connected == 0 && last_win32_error() != 535 {
                 return;
             }
@@ -602,7 +619,8 @@ mod tests {
             )
         };
         // SAFETY: Valid test pipe server handle.
-        let server_pipe = unsafe { OwnedHandle::from_raw(server_raw, "test_pipe", "CreateNamedPipeW") }.unwrap();
+        let server_pipe =
+            unsafe { OwnedHandle::from_raw(server_raw, "test_pipe", "CreateNamedPipeW") }.unwrap();
 
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let server_thread = std::thread::spawn(move || {

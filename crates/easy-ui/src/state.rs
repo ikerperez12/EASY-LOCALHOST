@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use easy_core::{
-    merge_group_visibility_state, sanitize_command_line, summarize_port_chips, AiSession, AppHealthStatus,
-    AppState, AuditConfig, AuditEntry, BackgroundAppLevel, CleanupBackgroundAppsBlock,
-    CleanupOrphansBlock, CleanupOutcome, CleanupTrimBlock, ClosePlan, ClosePreviewItem,
-    GracefulCloseMethod, HealthStatus, HookCompatibility, HttpProbeMethod, HttpResponseKind,
-    ListenerOrigin, MemoryCleanupLevel, OrphanCandidate, OrphanState, PortInfo, PortStatus,
-    PostSessionCleanupPlan, PostSessionCleanupReport, ProcessIdentity, ProcessNode,
+    merge_group_visibility_state, sanitize_command_line, summarize_port_chips, AiSession,
+    AppHealthStatus, AppState, AuditConfig, AuditEntry, BackgroundAppLevel,
+    CleanupBackgroundAppsBlock, CleanupOrphansBlock, CleanupOutcome, CleanupTrimBlock, ClosePlan,
+    ClosePreviewItem, GracefulCloseMethod, HealthStatus, HookCompatibility, HttpProbeMethod,
+    HttpResponseKind, ListenerOrigin, MemoryCleanupLevel, OrphanCandidate, OrphanState, PortInfo,
+    PortStatus, PostSessionCleanupPlan, PostSessionCleanupReport, ProcessIdentity, ProcessNode,
     SessionId, SessionLifecycleState, SessionSource, SessionTool, SystemMemoryMetrics,
     SystemSnapshot, UiCommand, UiMode,
 };
@@ -101,6 +101,9 @@ pub enum ExtendedUiAction {
     },
     UpdateAuditConfig(AuditConfig),
     RunLevel2SystemCachePurge,
+    WindowVisibilityChanged {
+        visible: bool,
+    },
     QuitRequested,
 }
 
@@ -470,7 +473,9 @@ pub fn format_localhost_summary_bar(
     active_count: usize,
     elapsed_ms: u64,
 ) -> String {
-    format!("{group_count} folders | {port_count} localhost | {active_count} active | {elapsed_ms} ms")
+    format!(
+        "{group_count} folders | {port_count} localhost | {active_count} active | {elapsed_ms} ms"
+    )
 }
 
 /// Human confidence level description from normalized `[0.0, 1.0]` score.
@@ -568,12 +573,17 @@ impl PortRowViewModel {
                 format!("Responde en :{} con error HTTP {code}", port.port)
             }
             HealthStatus::TcpOpenNonHttp => {
-                format!("Servicio TCP escuchando en :{} (BD, Redis, gRPC o socket)", port.port)
+                format!(
+                    "Servicio TCP escuchando en :{} (BD, Redis, gRPC o socket)",
+                    port.port
+                )
             }
             HealthStatus::NoResponseTimeout => {
                 format!("Puerto :{} no responde al sondeo local", port.port)
             }
-            HealthStatus::Unknown => format!("Proceso '{}' en puerto :{}", port.process_name, port.port),
+            HealthStatus::Unknown => {
+                format!("Proceso '{}' en puerto :{}", port.process_name, port.port)
+            }
         };
 
         let raw_cmd = port.command_preview();
@@ -698,12 +708,14 @@ pub fn build_port_groups(ports: &[PortInfo]) -> Vec<PortGroupViewModel> {
             format!("unresolved:{}", port.display_name().to_lowercase())
         };
         let title = derive_group_title(port, &key_path);
-        let entry = grouped.entry(group_key.clone()).or_insert_with(|| Accumulator {
-            key: group_key,
-            title,
-            path: key_path,
-            ports: Vec::new(),
-        });
+        let entry = grouped
+            .entry(group_key.clone())
+            .or_insert_with(|| Accumulator {
+                key: group_key,
+                title,
+                path: key_path,
+                ports: Vec::new(),
+            });
         entry.ports.push(port.clone());
     }
 
@@ -823,7 +835,10 @@ pub fn build_close_plan_from_tree(
             },
             protected: unverified,
             protection_reason: if unverified {
-                Some("Sin creation_time verificado (AccessDenied / identidad incompleta)".to_string())
+                Some(
+                    "Sin creation_time verificado (AccessDenied / identidad incompleta)"
+                        .to_string(),
+                )
             } else {
                 None
             },
@@ -842,7 +857,10 @@ fn collect_tree_items(
     ports_by_pid: &BTreeMap<u32, Vec<u16>>,
     out: &mut Vec<ClosePreviewItem>,
 ) {
-    let node_ports = ports_by_pid.get(&node.identity.pid).cloned().unwrap_or_default();
+    let node_ports = ports_by_pid
+        .get(&node.identity.pid)
+        .cloned()
+        .unwrap_or_default();
     let is_session_zero = node.windows_session_id == Some(0);
     let unverified = !node.identity.is_verified();
     let protected = is_session_zero || unverified || node.peb_read_degraded;
@@ -932,7 +950,8 @@ impl CleanupWizardSelection {
                 }
             }
         }
-        self.selected_orphans.retain(|k, _| live_orphans.contains(k));
+        self.selected_orphans
+            .retain(|k, _| live_orphans.contains(k));
 
         let mut live_ports = BTreeSet::new();
         for port in &snapshot.ports {
@@ -1015,7 +1034,11 @@ pub fn build_post_session_cleanup_preview(
     // Block 1: Restos de sesiones IA
     for orphan in &snapshot.orphans {
         let key = (orphan.identity.pid, orphan.identity.creation_time);
-        let checked = selection.selected_orphans.get(&key).copied().unwrap_or(false);
+        let checked = selection
+            .selected_orphans
+            .get(&key)
+            .copied()
+            .unwrap_or(false);
         if !checked {
             continue;
         }
@@ -1403,7 +1426,8 @@ impl UiPresentationState {
                 self.last_cleanup_report = Some(report);
                 self.cleanup_dry_run_modal = None;
                 self.pending_cleanup_plan = None;
-                self.status_message = "Limpieza post-sesión completada con métricas reales.".to_string();
+                self.status_message =
+                    "Limpieza post-sesión completada con métricas reales.".to_string();
                 self.status_is_error = false;
             }
             UiUpdateEvent::HookDiffPreviewReady(preview) => {

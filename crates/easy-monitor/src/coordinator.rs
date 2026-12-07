@@ -245,8 +245,13 @@ impl SamplingCoordinator {
         let (snapshot_tx, snapshot_rx) = watch::channel(Arc::new(initial_snapshot));
         let (command_tx, command_rx) = mpsc::channel(capacity);
         let cancel_token = CancellationToken::new();
-        let (coordinator, visibility_tx) =
-            Self::new(snapshot_tx, command_rx, cancel_token.clone(), sampler, config)?;
+        let (coordinator, visibility_tx) = Self::new(
+            snapshot_tx,
+            command_rx,
+            cancel_token.clone(),
+            sampler,
+            config,
+        )?;
 
         let handle = SamplingCoordinatorHandle {
             snapshot_rx,

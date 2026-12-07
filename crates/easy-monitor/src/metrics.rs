@@ -451,14 +451,17 @@ fn build_process_memory_index(
         .collect()
 }
 
+type ProcessIdentities = BTreeSet<ProcessIdentity>;
+type ProcessMemoryByIdentity = BTreeMap<ProcessIdentity, (u64, u64)>;
+
 fn collect_orphan_identities(
     orphans: &[OrphanCandidate],
     process_mem: &BTreeMap<ProcessIdentity, ProcessMemoryMetrics>,
 ) -> (
-    BTreeSet<ProcessIdentity>,
-    BTreeSet<ProcessIdentity>,
-    BTreeSet<ProcessIdentity>,
-    BTreeMap<ProcessIdentity, (u64, u64)>,
+    ProcessIdentities,
+    ProcessIdentities,
+    ProcessIdentities,
+    ProcessMemoryByIdentity,
 ) {
     let mut all_remnants = BTreeSet::new();
     let mut confirmed = BTreeSet::new();
@@ -495,9 +498,9 @@ fn collect_background_app_identities(
     entries: &[BackgroundAppEntry],
     process_mem: &BTreeMap<ProcessIdentity, ProcessMemoryMetrics>,
 ) -> (
-    BTreeSet<ProcessIdentity>,
-    BTreeSet<ProcessIdentity>,
-    BTreeMap<ProcessIdentity, (u64, u64)>,
+    ProcessIdentities,
+    ProcessIdentities,
+    ProcessMemoryByIdentity,
 ) {
     let mut all_ids = BTreeSet::new();
     let mut selected_ids = BTreeSet::new();
@@ -715,7 +718,12 @@ mod tests {
         let mut history = MetricsHistory::new(3);
         assert!(history.is_empty());
 
-        history.push(sample_system_metrics(12_000_000_000, 20_000_000_000, 62, base));
+        history.push(sample_system_metrics(
+            12_000_000_000,
+            20_000_000_000,
+            62,
+            base,
+        ));
         history.push(sample_system_metrics(
             11_500_000_000,
             20_500_000_000,
@@ -774,7 +782,11 @@ mod tests {
         ];
 
         let orphans = vec![
-            make_orphan(id_orphan_and_port, OrphanState::ConfirmedOrphan, 300_000_000),
+            make_orphan(
+                id_orphan_and_port,
+                OrphanState::ConfirmedOrphan,
+                300_000_000,
+            ),
             make_orphan(id_suspect, OrphanState::SuspectedOrphan, 150_000_000),
             make_orphan(id_protected_orphan, OrphanState::Protected, 999_000_000),
         ];

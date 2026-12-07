@@ -287,7 +287,7 @@ pub fn card_frame(expanded: bool, active_highlight: bool) -> Frame {
 
 /// Builds a compact inner row frame (`SURFACE_ROW` / `SURFACE_ROW_ALT`).
 pub fn row_frame(row_index: usize) -> Frame {
-    let fill = if row_index % 2 == 0 {
+    let fill = if row_index.is_multiple_of(2) {
         SURFACE_ROW
     } else {
         SURFACE_ROW_ALT

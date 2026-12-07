@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use chrono::{DateTime, Utc};
 use easy_core::{
     sanitize_command_line, AuditEntry, ClosePlan, ClosePreviewItem, GracefulCloseMethod,
-    ImmutableSystemAllowlist, OrphanCandidate, OrphanState, PortInfo, ProcessIdentity,
-    ProcessNode, RawProcessInfo, SessionLifecycleState,
+    ImmutableSystemAllowlist, OrphanCandidate, OrphanState, PortInfo, ProcessIdentity, ProcessNode,
+    RawProcessInfo, SessionLifecycleState,
 };
 use easy_monitor::{evaluate_process_protection, BackgroundAppManager};
 use easy_sessions::{
@@ -118,14 +118,19 @@ pub fn evaluate_orphans(
                 SessionLifecycleState::ClosedCleanly | SessionLifecycleState::HasPendingRemnants
             ) && (session.root_identity == Some(candidate.identity)
                 || session.tracked_children.contains(&candidate.identity)
-                || session
-                    .root_identity
-                    .is_some_and(|root| initial_processes.iter().any(|p| p.identity == candidate.identity && p.parent_pid == Some(root.pid))))
+                || session.root_identity.is_some_and(|root| {
+                    initial_processes
+                        .iter()
+                        .any(|p| p.identity == candidate.identity && p.parent_pid == Some(root.pid))
+                }))
         })
     });
 
     if has_past_grace_ended_candidate {
-        let extra_cycles = reaper.config().required_consecutive_cycles.saturating_sub(1);
+        let extra_cycles = reaper
+            .config()
+            .required_consecutive_cycles
+            .saturating_sub(1);
         for _ in 0..extra_cycles {
             if !env.multi_cycle_interval.is_zero() {
                 std::thread::sleep(env.multi_cycle_interval);
@@ -182,7 +187,11 @@ pub fn build_process_forest(processes: &[RawProcessInfo]) -> Vec<ProcessNode> {
             continue;
         }
         if let Some(&root_proc) = by_pid.get(&root_pid) {
-            roots.push(build_forest_node(root_proc, &children_by_ppid, &mut visited));
+            roots.push(build_forest_node(
+                root_proc,
+                &children_by_ppid,
+                &mut visited,
+            ));
         }
     }
 
@@ -198,7 +207,11 @@ pub fn build_process_forest(processes: &[RawProcessInfo]) -> Vec<ProcessNode> {
             continue;
         }
         if let Some(&proc_info) = by_pid.get(&pid) {
-            roots.push(build_forest_node(proc_info, &children_by_ppid, &mut visited));
+            roots.push(build_forest_node(
+                proc_info,
+                &children_by_ppid,
+                &mut visited,
+            ));
         }
     }
 

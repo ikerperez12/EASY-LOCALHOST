@@ -327,12 +327,13 @@ pub fn handle_hook_stop(
     registry.record_minimal(minimal.clone())?;
     registry.save()?;
 
-    let updated = registry
-        .get(&input.session_id)
-        .cloned()
-        .ok_or_else(|| SessionsError::SessionNotFound {
-            session_id: input.session_id.clone(),
-        })?;
+    let updated =
+        registry
+            .get(&input.session_id)
+            .cloned()
+            .ok_or_else(|| SessionsError::SessionNotFound {
+                session_id: input.session_id.clone(),
+            })?;
 
     Ok(HookStopOutcome {
         session: updated,
@@ -516,10 +517,7 @@ impl HookInstaller {
     /// Resolves the default user-level hook config path for a supported tool.
     pub fn default_target_path(&self, tool: &SessionTool) -> SessionsResult<PathBuf> {
         ensure_hook_installable(tool)?;
-        let home = self
-            .user_home
-            .clone()
-            .unwrap_or_else(env::temp_dir);
+        let home = self.user_home.clone().unwrap_or_else(env::temp_dir);
 
         let path = match tool {
             SessionTool::ClaudeCode => home.join(".claude").join("settings.json"),
@@ -596,8 +594,12 @@ impl HookInstaller {
             String::new()
         };
 
-        let (after_snippet, already_installed) =
-            render_updated_config(tool, &resolved_path, &before_snippet, &self.hook_command_binary)?;
+        let (after_snippet, already_installed) = render_updated_config(
+            tool,
+            &resolved_path,
+            &before_snippet,
+            &self.hook_command_binary,
+        )?;
 
         let unified_diff = build_unified_diff(&resolved_path, &before_snippet, &after_snippet);
         let requires_repo_authorization =
@@ -684,11 +686,10 @@ impl HookInstaller {
                         tool: tool.clone(),
                         target_path: resolved_path.clone(),
                     })?;
-            let original_bytes =
-                fs::read(backup_file).map_err(|source| SessionsError::Io {
-                    path: backup_file.clone(),
-                    source,
-                })?;
+            let original_bytes = fs::read(backup_file).map_err(|source| SessionsError::Io {
+                path: backup_file.clone(),
+                source,
+            })?;
             atomic_write_bytes(&resolved_path, &original_bytes)?;
         } else if resolved_path.exists() {
             fs::remove_file(&resolved_path).map_err(|source| SessionsError::Io {
@@ -1015,7 +1016,9 @@ fn json_contains_any_key(value: &serde_json::Value, keys: &[&str]) -> bool {
             }
             false
         }
-        serde_json::Value::Array(items) => items.iter().any(|item| json_contains_any_key(item, keys)),
+        serde_json::Value::Array(items) => {
+            items.iter().any(|item| json_contains_any_key(item, keys))
+        }
         _ => false,
     }
 }
@@ -1049,7 +1052,10 @@ fn detect_repo_root(target_path: &Path, user_home: Option<&Path>) -> Option<Path
         if home_norm.as_deref() == Some(dir_norm.as_str()) {
             break;
         }
-        if REPO_ROOT_MARKERS.iter().any(|marker| dir.join(marker).exists()) {
+        if REPO_ROOT_MARKERS
+            .iter()
+            .any(|marker| dir.join(marker).exists())
+        {
             return Some(dir.to_path_buf());
         }
         cursor = dir.parent();
@@ -1238,7 +1244,8 @@ fn render_codex_config_toml(
     let start_cmd = format!("{hook_binary} hook start --tool codex");
     let stop_cmd = format!("{hook_binary} hook stop --tool codex");
 
-    let start_added = ensure_toml_hook_array(hooks_table, "session_start", &start_cmd, target_path)?;
+    let start_added =
+        ensure_toml_hook_array(hooks_table, "session_start", &start_cmd, target_path)?;
     let stop_added = ensure_toml_hook_array(hooks_table, "session_end", &stop_cmd, target_path)?;
 
     if !start_added && !stop_added {

@@ -12,19 +12,15 @@ use easy_core::{
 };
 use easy_monitor::{
     is_protected_ide_executable, is_protected_self_executable, BackgroundAppManager,
-    CommandOutcome, MemoryRecoveryService, MonitorError, MonitorResult,
-    PostSessionExecuteOptions, SmartTrimTarget, UiCommandHandler,
+    CommandOutcome, MemoryRecoveryService, MonitorError, MonitorResult, PostSessionExecuteOptions,
+    SmartTrimTarget, UiCommandHandler,
 };
-use easy_sessions::{
-    AiFingerprintEngine, OrphanReaper, ReaperConfig, SessionsError,
-};
+use easy_sessions::{AiFingerprintEngine, OrphanReaper, ReaperConfig, SessionsError};
 use easy_ui::{
     build_close_plan_from_tree, session_tool_label, ExtendedUiAction, HookDiffPreview,
     HookVerifyReport, UiUpdateEvent,
 };
-use easy_windows::elevation::{
-    launch_elevated_request, ElevatedAction, ElevationLaunchOutcome, ElevationRequest,
-};
+use easy_windows::elevation::ElevationLaunchOutcome;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
@@ -81,30 +77,16 @@ pub trait ElevationExecutor: Send + Sync {
     ) -> AppResult<ElevationLaunchOutcome>;
 }
 
-/// Production Windows UAC executor invoking `ShellExecuteExW` (`runas`) ONLY on explicit user click.
+/// Keeps Level 2 unavailable until a Windows cache flusher is implemented.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsElevationExecutor;
 
 impl ElevationExecutor for WindowsElevationExecutor {
     fn execute_level2_purge(
         &self,
-        allowlist: &ImmutableSystemAllowlist,
+        _allowlist: &ImmutableSystemAllowlist,
     ) -> AppResult<ElevationLaunchOutcome> {
-        let helper_exe = std::env::current_exe().map_err(|source| AppError::Io {
-            context: "resolving current executable path for scoped UAC request".to_string(),
-            path: None,
-            source,
-        })?;
-
-        let request = ElevationRequest::for_guarded_action(
-            helper_exe,
-            ElevatedAction::Level2CachePurge {
-                flush_modified_list: true,
-                purge_low_priority_standby: true,
-            },
-            allowlist,
-        )?;
-        Ok(launch_elevated_request(&request)?)
+        Err(AppError::Level2Unavailable)
     }
 }
 
@@ -154,10 +136,7 @@ pub fn validate_local_folder_target(path: &Path) -> AppResult<PathBuf> {
     }
 
     let raw = path.to_string_lossy();
-    if raw.contains("://")
-        || raw.starts_with(r"\\.\")
-        || raw.chars().any(|c| c.is_control())
-    {
+    if raw.contains("://") || raw.starts_with(r"\\.\") || raw.chars().any(|c| c.is_control()) {
         return Err(AppError::InvalidActionInput {
             reason: format!("rejected unsafe path '{raw}'"),
         });
@@ -190,7 +169,10 @@ pub fn validate_local_folder_target(path: &Path) -> AppResult<PathBuf> {
     })?;
     if !canonical.is_dir() {
         return Err(AppError::InvalidActionInput {
-            reason: format!("canonical path '{}' is not a directory", canonical.display()),
+            reason: format!(
+                "canonical path '{}' is not a directory",
+                canonical.display()
+            ),
         });
     }
     Ok(strip_windows_verbatim_prefix(&canonical))
@@ -262,7 +244,8 @@ impl AppActionExecutor {
         }
 
         let executor = self.clone();
-        match tokio::task::spawn_blocking(move || executor.execute_extended_blocking(action)).await {
+        match tokio::task::spawn_blocking(move || executor.execute_extended_blocking(action)).await
+        {
             Ok(res) => res,
             Err(err) => Err(AppError::Io {
                 context: "joining extended UI action task".to_string(),
@@ -326,10 +309,8 @@ impl AppActionExecutor {
             UiCommand::OpenProjectFolder { path } => {
                 match self.shell.open_local_directory(&path) {
                     Ok(()) => {
-                        self.ui_events.send_status(
-                            format!("Carpeta abierta: {}", path.display()),
-                            false,
-                        );
+                        self.ui_events
+                            .send_status(format!("Carpeta abierta: {}", path.display()), false);
                     }
                     Err(err) => self.report_error("abrir carpeta en Explorer", &err),
                 }
@@ -338,61 +319,53 @@ impl AppActionExecutor {
             UiCommand::PreviewCloseProcess { identity } => {
                 match self.handle_preview_close(identity) {
                     Ok((plan, source_label)) => {
-                        self.ui_events.send(UiUpdateEvent::ClosePreviewReady {
-                            plan,
-                            source_label,
-                        });
+                        self.ui_events
+                            .send(UiUpdateEvent::ClosePreviewReady { plan, source_label });
                     }
                     Err(err) => self.report_error("previsualizar árbol de procesos", &err),
                 }
                 Ok(CommandOutcome::default())
             }
-            UiCommand::CloseProcessTree { plan } => {
-                match self.handle_close_process_tree(plan) {
-                    Ok(msg) => {
-                        self.ui_events.send_status(msg, false);
-                        self.push_recent_audit_entries(50);
-                        Ok(CommandOutcome {
-                            request_immediate_refresh: true,
-                        })
-                    }
-                    Err(err) => {
-                        self.report_error("cerrar árbol de procesos", &err);
-                        Ok(CommandOutcome::default())
-                    }
+            UiCommand::CloseProcessTree { plan } => match self.handle_close_process_tree(plan) {
+                Ok(msg) => {
+                    self.ui_events.send_status(msg, false);
+                    self.push_recent_audit_entries(50);
+                    Ok(CommandOutcome {
+                        request_immediate_refresh: true,
+                    })
                 }
-            }
-            UiCommand::EndSessionCleanup { plan } => {
-                match self.handle_end_session_cleanup(plan) {
-                    Ok(report) => {
-                        self.ui_events
-                            .send(UiUpdateEvent::CleanupReportReady(report));
-                        self.push_recent_audit_entries(50);
-                        Ok(CommandOutcome {
-                            request_immediate_refresh: true,
-                        })
-                    }
-                    Err(err) => {
-                        self.report_error("ejecutar limpieza post-sesión", &err);
-                        Ok(CommandOutcome::default())
-                    }
+                Err(err) => {
+                    self.report_error("cerrar árbol de procesos", &err);
+                    Ok(CommandOutcome::default())
                 }
-            }
-            UiCommand::RunSmartTrim { targets } => {
-                match self.handle_smart_trim(&targets) {
-                    Ok(msg) => {
-                        self.ui_events.send_status(msg, false);
-                        self.push_recent_audit_entries(50);
-                        Ok(CommandOutcome {
-                            request_immediate_refresh: true,
-                        })
-                    }
-                    Err(err) => {
-                        self.report_error("aplicar Smart Trim manual", &err);
-                        Ok(CommandOutcome::default())
-                    }
+            },
+            UiCommand::EndSessionCleanup { plan } => match self.handle_end_session_cleanup(plan) {
+                Ok(report) => {
+                    self.ui_events
+                        .send(UiUpdateEvent::CleanupReportReady(report));
+                    self.push_recent_audit_entries(50);
+                    Ok(CommandOutcome {
+                        request_immediate_refresh: true,
+                    })
                 }
-            }
+                Err(err) => {
+                    self.report_error("ejecutar limpieza post-sesión", &err);
+                    Ok(CommandOutcome::default())
+                }
+            },
+            UiCommand::RunSmartTrim { targets } => match self.handle_smart_trim(&targets) {
+                Ok(msg) => {
+                    self.ui_events.send_status(msg, false);
+                    self.push_recent_audit_entries(50);
+                    Ok(CommandOutcome {
+                        request_immediate_refresh: true,
+                    })
+                }
+                Err(err) => {
+                    self.report_error("aplicar Smart Trim manual", &err);
+                    Ok(CommandOutcome::default())
+                }
+            },
             UiCommand::SetBackgroundAppLevel { rule_id, level } => {
                 match self.handle_set_background_level(&rule_id, level) {
                     Ok(()) => Ok(CommandOutcome {
@@ -465,7 +438,9 @@ impl AppActionExecutor {
                 self.push_recent_audit_entries(50);
                 Ok(true)
             }
-            ExtendedUiAction::QuitRequested => Ok(false),
+            ExtendedUiAction::WindowVisibilityChanged { .. } | ExtendedUiAction::QuitRequested => {
+                Ok(false)
+            }
         }
     }
 
@@ -739,8 +714,7 @@ impl AppActionExecutor {
         } else if preview.target_path.exists() {
             "Se guardará backup automático con timestamp antes de editar este archivo.".to_string()
         } else {
-            "Se creará archivo nuevo; Desinstalar / Restaurar lo eliminará limpiamente."
-                .to_string()
+            "Se creará archivo nuevo; Desinstalar / Restaurar lo eliminará limpiamente.".to_string()
         };
         if preview.requires_repo_authorization && !allow_repo_paths {
             backup_note.push_str(
@@ -757,11 +731,7 @@ impl AppActionExecutor {
         })
     }
 
-    fn handle_install_hook(
-        &self,
-        tool: &SessionTool,
-        allow_repo_paths: bool,
-    ) -> AppResult<String> {
+    fn handle_install_hook(&self, tool: &SessionTool, allow_repo_paths: bool) -> AppResult<String> {
         let installer = {
             let guard = self.lock_state()?;
             guard.hook_installer.clone()
@@ -772,8 +742,7 @@ impl AppActionExecutor {
         } else {
             None
         };
-        let outcome =
-            installer.install(tool, None, allow_project_dir, &*self.providers.clock)?;
+        let outcome = installer.install(tool, None, allow_project_dir, &*self.providers.clock)?;
         let label = session_tool_label(tool);
         if !outcome.modified {
             return Ok(format!(
@@ -817,7 +786,9 @@ impl AppActionExecutor {
             (
                 guard.hook_installer.clone(),
                 guard.paths.verify_registry_path.clone(),
-                guard.hook_installer.inspect_hook_matrix(Some(&guard.registry)),
+                guard
+                    .hook_installer
+                    .inspect_hook_matrix(Some(&guard.registry)),
             )
         };
 
@@ -1036,13 +1007,21 @@ pub fn apply_protection_guards_to_plan(
     for raw in live_processes {
         meta_by_id.insert(
             raw.identity,
-            (raw.windows_session_id, raw.exe_path.clone(), raw.is_accessible),
+            (
+                raw.windows_session_id,
+                raw.exe_path.clone(),
+                raw.is_accessible,
+            ),
         );
     }
     if let Some(raw) = fallback_proc {
         meta_by_id.insert(
             raw.identity,
-            (raw.windows_session_id, raw.exe_path.clone(), raw.is_accessible),
+            (
+                raw.windows_session_id,
+                raw.exe_path.clone(),
+                raw.is_accessible,
+            ),
         );
     }
     if let Some(root_node) = tree {

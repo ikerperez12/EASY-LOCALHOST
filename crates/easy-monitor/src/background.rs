@@ -170,8 +170,9 @@ impl BackgroundAppManager {
             return Err(MonitorError::ProtectedProcessBlocked {
                 pid: 0,
                 name: rule.display_name,
-                reason: "rule executables belong exclusively to immutable system/IDE/self protection"
-                    .to_string(),
+                reason:
+                    "rule executables belong exclusively to immutable system/IDE/self protection"
+                        .to_string(),
             });
         }
 
@@ -439,13 +440,12 @@ impl BackgroundAppManager {
             }
         }
 
-        let json =
-            serde_json::to_string_pretty(&self.overrides).map_err(|source| {
-                MonitorError::Serialization {
-                    context: "serializing background app overrides".to_string(),
-                    source,
-                }
-            })?;
+        let json = serde_json::to_string_pretty(&self.overrides).map_err(|source| {
+            MonitorError::Serialization {
+                context: "serializing background app overrides".to_string(),
+                source,
+            }
+        })?;
 
         let tmp_name = format!(
             ".{}.{}.tmp",
@@ -489,7 +489,9 @@ fn rule_targets_only_protected_executables(
         let trimmed = exe.trim();
         is_protected_self_executable(trimmed, None)
             || is_protected_ide_executable(trimmed, None)
-            || allowlist.is_protected(1000, Some(1), trimmed, None).is_some()
+            || allowlist
+                .is_protected(1000, Some(1), trimmed, None)
+                .is_some()
     })
 }
 
@@ -924,7 +926,16 @@ mod tests {
         inaccessible_discord.is_accessible = false;
         let unverified_slack = RawProcessInfo {
             identity: ProcessIdentity::unverified_pid(6102).unwrap(),
-            ..make_proc(6102, 12, Some(1000), Some(1), "slack.exe", None, 200 * 1024 * 1024, true)
+            ..make_proc(
+                6102,
+                12,
+                Some(1000),
+                Some(1),
+                "slack.exe",
+                None,
+                200 * 1024 * 1024,
+                true,
+            )
         };
 
         let all = manager.classify_processes(&[

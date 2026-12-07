@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use easy_core::{
     immutable_system_allowlist, load_embedded_background_apps, merge_group_visibility_state,
-    summarize_port_chips, AppHealthStatus, AppState, ClosePlan, ClosePreviewItem,
-    CloseStepResult, EasyError, EasyResult, GracefulCloseMethod, HttpProbeMethod,
-    HttpResponseKind, NetworkProvider, PortHealthProbe, PortInfo, PortStatus, ProcessIdentity,
-    ProcessMemoryMetrics, ProcessNode, ProcessProvider, Protocol, RawListeningSocket,
-    RawProcessInfo, RefreshMode, SocketAddressKind, SystemClock, TreeCloseResult,
+    summarize_port_chips, AppHealthStatus, AppState, ClosePlan, ClosePreviewItem, CloseStepResult,
+    EasyError, EasyResult, GracefulCloseMethod, HttpProbeMethod, HttpResponseKind, NetworkProvider,
+    PortHealthProbe, PortInfo, PortStatus, ProcessIdentity, ProcessMemoryMetrics, ProcessNode,
+    ProcessProvider, Protocol, RawListeningSocket, RawProcessInfo, RefreshMode, SocketAddressKind,
+    SystemClock, TreeCloseResult,
 };
 use easy_localhost::{
     infer_working_directory, loopback_ip_for_socket, AsyncHealthChecker, HealthCheckerConfig,
@@ -283,8 +283,10 @@ print(json.dumps(out))
     let mut mode = RefreshMode::Auto;
     let mut rust_cycle = Vec::new();
     for _ in 0..5 {
-        let mut s = AppState::default();
-        s.refresh_mode = mode;
+        let s = AppState {
+            refresh_mode: mode,
+            ..AppState::default()
+        };
         rust_cycle.push(serde_json::json!({
             "mode": match mode {
                 RefreshMode::Auto => "auto",
@@ -331,7 +333,10 @@ print(json.dumps(out))
     ];
 
     assert_eq!(p1.url(), py_out["port_with_script"]["url"]);
-    assert_eq!(p1.display_name(), py_out["port_with_script"]["display_name"]);
+    assert_eq!(
+        p1.display_name(),
+        py_out["port_with_script"]["display_name"]
+    );
     assert_eq!(
         normalize_path_cmp(p1.launch_path()),
         normalize_path_cmp(py_out["port_with_script"]["launch_path"].as_str().unwrap())
@@ -376,7 +381,10 @@ print(json.dumps(out))
         p2.display_name(),
         py_out["port_unknown_fallback"]["display_name"]
     );
-    assert_eq!(p2.launch_path(), py_out["port_unknown_fallback"]["launch_path"]);
+    assert_eq!(
+        p2.launch_path(),
+        py_out["port_unknown_fallback"]["launch_path"]
+    );
     assert!(p2.command_file_path().is_none());
     assert_eq!(
         p2.source_display_path(),
@@ -469,13 +477,21 @@ fn par_map_project_mapper_side_by_side_with_v304_and_snapshot() {
     // 3. Git without remote origin -> falls back to directory basename
     let git_bare = tmp.path().join("git-local-only");
     fs::create_dir_all(git_bare.join(".git")).unwrap();
-    fs::write(git_bare.join(".git").join("config"), "[core]\n\tbare = false\n").unwrap();
+    fs::write(
+        git_bare.join(".git").join("config"),
+        "[core]\n\tbare = false\n",
+    )
+    .unwrap();
 
     // 4. Scoped package.json + nested upward traversal
     let pkg_root = tmp.path().join("scoped-pkg-dir");
     let pkg_nested = pkg_root.join("src").join("routes").join("api");
     fs::create_dir_all(&pkg_nested).unwrap();
-    fs::write(pkg_root.join("package.json"), r#"{"name": "@acme/web-portal"}"#).unwrap();
+    fs::write(
+        pkg_root.join("package.json"),
+        r#"{"name": "@acme/web-portal"}"#,
+    )
+    .unwrap();
 
     // 5. Ignored runtime segments (node_modules, .venv) vs cwd preference
     let nm_project = tmp.path().join("portfolio");
@@ -483,7 +499,11 @@ fn par_map_project_mapper_side_by_side_with_v304_and_snapshot() {
     let venv_bin = nm_project.join(".venv").join("Scripts");
     fs::create_dir_all(&nm_bin).unwrap();
     fs::create_dir_all(&venv_bin).unwrap();
-    fs::write(nm_project.join("package.json"), r#"{"name": "portfolio-site"}"#).unwrap();
+    fs::write(
+        nm_project.join("package.json"),
+        r#"{"name": "portfolio-site"}"#,
+    )
+    .unwrap();
     let vite_js = nm_bin.join("vite.js");
     fs::write(&vite_js, "console.log('vite');").unwrap();
     let fake_exe = venv_bin.join("node.exe");
@@ -493,7 +513,11 @@ fn par_map_project_mapper_side_by_side_with_v304_and_snapshot() {
     let general_home = tmp.path().join("user-home");
     let sub_project = general_home.join("billing-api");
     fs::create_dir_all(&sub_project).unwrap();
-    fs::write(sub_project.join("package.json"), r#"{"name": "billing-api"}"#).unwrap();
+    fs::write(
+        sub_project.join("package.json"),
+        r#"{"name": "billing-api"}"#,
+    )
+    .unwrap();
     let sub_server = sub_project.join("server.py");
     fs::write(&sub_server, "print('billing')").unwrap();
 
@@ -509,11 +533,19 @@ fn par_map_project_mapper_side_by_side_with_v304_and_snapshot() {
     // 8. Ecosystem markers (Cargo.toml, pyproject.toml, go.mod, pom.xml, *.sln, docker-compose.yml)
     let cargo_dir = tmp.path().join("rust-daemon");
     fs::create_dir_all(&cargo_dir).unwrap();
-    fs::write(cargo_dir.join("Cargo.toml"), "[package]\nname = \"rust-daemon\"\n").unwrap();
+    fs::write(
+        cargo_dir.join("Cargo.toml"),
+        "[package]\nname = \"rust-daemon\"\n",
+    )
+    .unwrap();
 
     let sln_dir = tmp.path().join("dotnet-suite");
     fs::create_dir_all(&sln_dir).unwrap();
-    fs::write(sln_dir.join("Suite.sln"), "Microsoft Visual Studio Solution File\n").unwrap();
+    fs::write(
+        sln_dir.join("Suite.sln"),
+        "Microsoft Visual Studio Solution File\n",
+    )
+    .unwrap();
 
     // 9. Depth > 12 boundary check (marker at root, start at depth 13 -> exceeds max_depth=12)
     let depth_root = tmp.path().join("too-deep-root");
@@ -522,7 +554,11 @@ fn par_map_project_mapper_side_by_side_with_v304_and_snapshot() {
         deep_cursor = deep_cursor.join(format!("d{level}"));
     }
     fs::create_dir_all(&deep_cursor).unwrap();
-    fs::write(depth_root.join("package.json"), r#"{"name": "too-deep-root"}"#).unwrap();
+    fs::write(
+        depth_root.join("package.json"),
+        r#"{"name": "too-deep-root"}"#,
+    )
+    .unwrap();
 
     let cases = serde_json::json!([
         {
@@ -878,7 +914,11 @@ print(json.dumps(out))
             }
         }
 
-        fn probe_localhost_health(&self, _port: u16, _timeout_ms: u64) -> EasyResult<PortHealthProbe> {
+        fn probe_localhost_health(
+            &self,
+            _port: u16,
+            _timeout_ms: u64,
+        ) -> EasyResult<PortHealthProbe> {
             Ok(PortHealthProbe::default())
         }
     }
@@ -951,7 +991,10 @@ print(json.dumps(out))
     let denied_net = StubNetwork(Err(EasyError::AccessDenied {
         target: "tcp_table".to_string(),
     }));
-    assert!(scanner.scan_lenient(&stub_procs, &denied_net, None).unwrap().is_empty());
+    assert!(scanner
+        .scan_lenient(&stub_procs, &denied_net, None)
+        .unwrap()
+        .is_empty());
 
     let snapshot = serde_json::json!(scanned
         .iter()
@@ -1010,7 +1053,8 @@ async fn par_hlth_and_ctrl_live_loopback_side_by_side_with_v304() {
     let cancel = CancellationToken::new();
     let (p_200, t_200) = spawn_http_responder("200 OK", "ok", cancel.clone()).await;
     let (p_404, t_404) = spawn_http_responder("404 Not Found", "missing", cancel.clone()).await;
-    let (p_500, t_500) = spawn_http_responder("500 Internal Server Error", "err", cancel.clone()).await;
+    let (p_500, t_500) =
+        spawn_http_responder("500 Internal Server Error", "err", cancel.clone()).await;
     let (p_tcp, t_tcp) = spawn_non_http_responder(b"+PONG\r\n", cancel.clone()).await;
     let (p_stall, t_stall) =
         spawn_stalled_responder(Duration::from_millis(900), cancel.clone()).await;
@@ -1104,8 +1148,7 @@ print(json.dumps(out))
             assert!(rp.probe.tcp_available);
         } else {
             assert_eq!(
-                rust_status_str,
-                py_status,
+                rust_status_str, py_status,
                 "PAR-HLTH status mismatch on '{label}'"
             );
         }
@@ -1150,7 +1193,11 @@ print(json.dumps(out))
         }
     });
     let fallback_probe = AsyncHealthChecker::new()
-        .probe_port(head405_port, SocketAddressKind::LoopbackV4, &CancellationToken::new())
+        .probe_port(
+            head405_port,
+            SocketAddressKind::LoopbackV4,
+            &CancellationToken::new(),
+        )
         .await;
     head405_cancel.cancel();
     let _ = head405_task.await;
@@ -1175,7 +1222,11 @@ print(json.dumps(out))
         "[remote \"origin\"]\n\turl = https://github.com/acme/live-parity-svc.git\n",
     )
     .unwrap();
-    fs::write(proj_dir.join("package.json"), r#"{"name": "ignored-pkg-name"}"#).unwrap();
+    fs::write(
+        proj_dir.join("package.json"),
+        r#"{"name": "ignored-pkg-name"}"#,
+    )
+    .unwrap();
 
     let server_code = r#"
 import http.server, socketserver
@@ -1243,7 +1294,13 @@ print(json.dumps(out))
     let pipeline = LocalhostPipeline::new();
     let clock = SystemClock::new();
     let rust_out = pipeline
-        .run_async(&win_procs, &win_net, None, &clock, &CancellationToken::new())
+        .run_async(
+            &win_procs,
+            &win_net,
+            None,
+            &clock,
+            &CancellationToken::new(),
+        )
         .await
         .expect("rust live LocalhostPipeline");
 
@@ -1251,7 +1308,10 @@ print(json.dumps(out))
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["port"].as_u64() == Some(u64::from(live_port)) && p["pid"].as_u64() == Some(u64::from(child_pid)))
+        .find(|p| {
+            p["port"].as_u64() == Some(u64::from(live_port))
+                && p["pid"].as_u64() == Some(u64::from(child_pid))
+        })
         .expect("python LocalhostController must discover live child server");
 
     let rust_entry = rust_out
@@ -1275,7 +1335,10 @@ print(json.dumps(out))
     assert_eq!(py_entry["http_status_code"].as_u64(), Some(200));
     assert_eq!(
         rust_entry.process_name.to_ascii_lowercase(),
-        py_entry["process_name"].as_str().unwrap().to_ascii_lowercase()
+        py_entry["process_name"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
     );
 
     // Confirm deterministic ascending (port, pid) ordering in Rust output
@@ -1283,7 +1346,10 @@ print(json.dumps(out))
         .ports
         .windows(2)
         .all(|w| (w[0].port, w[0].pid()) <= (w[1].port, w[1].pid()));
-    assert!(sorted_ok, "PAR-SCAN-04 deterministic ascending sort violated");
+    assert!(
+        sorted_ok,
+        "PAR-SCAN-04 deterministic ascending sort violated"
+    );
 
     insta::assert_json_snapshot!(parity_health_rows, @r#"
     [
@@ -1494,7 +1560,10 @@ print(json.dumps({
 "#;
     let py_meta = run_python_json(py_script, &serde_json::json!({}));
     assert_eq!(py_meta["app_name"], "Easy Localhost");
-    assert_eq!(py_meta["ordered_ports"], serde_json::json!([3000, 5173, 8000, 9000, 9001]));
+    assert_eq!(
+        py_meta["ordered_ports"],
+        serde_json::json!([3000, 5173, 8000, 9000, 9001])
+    );
 
     // Verify Rust PortStatus priority ordering matches PAR-PRES-04 (`Active < Listening < Zombie < Unknown`)
     let rank = |status: PortStatus| -> u8 {
@@ -1506,7 +1575,7 @@ print(json.dumps({
         }
     };
     let id = ProcessIdentity::new(1, 100).unwrap();
-    let mut rust_sample = vec![
+    let mut rust_sample = [
         PortInfo::new(8000, id, "python.exe", PortStatus::Listening),
         PortInfo::new(5173, id, "node.exe", PortStatus::Active),
         PortInfo::new(3000, id, "node.exe", PortStatus::Active),

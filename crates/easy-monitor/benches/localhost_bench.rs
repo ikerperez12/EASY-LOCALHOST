@@ -24,9 +24,7 @@ use easy_core::{
     RawListeningSocket, RawProcessInfo, SessionId, SessionLifecycleState, SessionSource,
     SessionTool, SocketAddressKind, SystemClock, TreeCloseResult,
 };
-use easy_localhost::{
-    AsyncHealthChecker, HealthCheckerConfig, LocalhostScanner, ProjectResolver,
-};
+use easy_localhost::{AsyncHealthChecker, HealthCheckerConfig, LocalhostScanner, ProjectResolver};
 use easy_monitor::MetricsCollector;
 use easy_sessions::{AiFingerprintEngine, OrphanReaper, ReaperConfig, SessionRegistry};
 use easy_windows::WindowsNetworkProvider;
@@ -78,6 +76,10 @@ impl NetworkProvider for BenchNetwork {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each benchmark fixture declares its process attributes"
+)]
 fn make_raw_proc(
     pid: u32,
     creation_time: u64,
@@ -168,10 +170,7 @@ fn build_temp_project_fixture() -> (TempDir, Vec<PortInfo>) {
             let entry = sub.join("server.js");
             let _ = fs::write(&entry, "console.log('ok');");
             p.cwd = mono_root.to_string_lossy().into_owned();
-            p.command_args = vec![
-                "node.exe".to_string(),
-                format!("apps/svc-{idx}/server.js"),
-            ];
+            p.command_args = vec!["node.exe".to_string(), format!("apps/svc-{idx}/server.js")];
         }
         ports.push(p);
     }
@@ -188,7 +187,11 @@ fn bench_scanner_and_resolver(c: &mut Criterion) {
     for idx in 0..50u32 {
         let pid = 2000 + idx;
         let port = 5000 + idx as u16;
-        let name = if idx % 10 == 0 { "wslrelay.exe" } else { "node.exe" };
+        let name = if idx % 10 == 0 {
+            "wslrelay.exe"
+        } else {
+            "node.exe"
+        };
         procs.push(make_raw_proc(
             pid,
             10_000 + u64::from(idx),

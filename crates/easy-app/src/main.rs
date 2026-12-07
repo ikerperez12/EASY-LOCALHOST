@@ -13,14 +13,10 @@ mod tests;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use easy_core::{
-    sanitize_command_line, AppState, AuditAction, AuditEntry, AuditLogger, Clock,
-    DefaultRuleLoader, EasyResult, MemoryCleanupLevel, MemoryProvider, RuleLoader, SystemClock,
-};
+use easy_core::{AppState, DefaultRuleLoader, EasyResult, RuleLoader, SystemClock};
 use easy_monitor::build_baseline_snapshot;
 use easy_ui::summarize_app_state;
-use easy_windows::elevation::is_current_process_elevated;
-use easy_windows::{platform_capability, WindowsMemoryProvider};
+use easy_windows::platform_capability;
 use tracing::{error, info, warn};
 
 use crate::config::{init_logging, AppPaths, AppSettings, LoggingHandle};
@@ -175,56 +171,9 @@ fn run_headless_smoke_mode(rules_dir: Option<PathBuf>) -> AppResult<()> {
     Ok(())
 }
 
-fn run_elevated_level2_purge_mode(
-    rules_dir: Option<PathBuf>,
-    flush_modified: bool,
-    purge_low_standby: bool,
-) -> AppResult<()> {
-    let (paths, settings, _log_guard) = initialize_paths_and_logging(rules_dir, false)?;
-    let elevated = is_current_process_elevated()?;
-    if !elevated {
-        return Err(AppError::InvalidActionInput {
-            reason: "elevated Level 2 cache purge refused because process token is not elevated"
-                .to_string(),
-        });
-    }
-
-    let memory = WindowsMemoryProvider::new();
-    let before = memory.system_memory_metrics()?;
-    let after = memory.system_memory_metrics().unwrap_or(before.clone());
-    let logger = AuditLogger::with_config(paths.audit_log_path, settings.audit);
-    let sanitized = sanitize_command_line(&format!(
-        "level2-cache-purge flush_modified={flush_modified} purge_low_standby={purge_low_standby}"
-    ));
-    let clock = SystemClock::new();
-    let delta_bytes = i64::try_from(after.available_physical_bytes)
-        .unwrap_or(i64::MAX)
-        .saturating_sub(i64::try_from(before.available_physical_bytes).unwrap_or(i64::MAX));
-    let _ = logger.record(&AuditEntry {
-        timestamp: clock.now_utc(),
-        session_id: None,
-        action: AuditAction::CleanupExecuted {
-            session_id: None,
-            level: MemoryCleanupLevel::OrphansTrimAndSelectedBackgroundApps,
-            attributed_private_bytes_before: 0,
-            system_available_delta_bytes: delta_bytes,
-            system_commit_delta_bytes: 0,
-        },
-        outcome: "Level 2 elevated helper verified privileged token".to_string(),
-        detail: Some(sanitized),
-    });
-
-    info!(
-        flush_modified,
-        purge_low_standby,
-        available_mb = after.available_physical_bytes / (1024 * 1024),
-        "completed scoped elevated Level 2 check"
-    );
-    Ok(())
-}
-
 fn run_gui_mode(rules_dir: Option<PathBuf>) -> AppResult<()> {
-    let (paths, _settings, _log_guard) = initialize_paths_and_logging(rules_dir, cfg!(debug_assertions))?;
+    let (paths, _settings, _log_guard) =
+        initialize_paths_and_logging(rules_dir, cfg!(debug_assertions))?;
     info!(
         version = env!("CARGO_PKG_VERSION"),
         data_dir = %paths.data_dir.display(),
@@ -256,10 +205,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         CliMode::SmokeHeadless => run_headless_smoke_mode(options.rules_dir),
-        CliMode::ElevatedLevel2Purge {
-            flush_modified,
-            purge_low_standby,
-        } => run_elevated_level2_purge_mode(options.rules_dir, flush_modified, purge_low_standby),
+        CliMode::ElevatedLevel2Purge { .. } => Err(AppError::Level2Unavailable),
         CliMode::Gui => run_gui_mode(options.rules_dir),
     };
 

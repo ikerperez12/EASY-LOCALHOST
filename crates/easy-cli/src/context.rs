@@ -49,7 +49,7 @@ impl CliPaths {
             registry_path: base.join("sessions").join("registry.json"),
             hook_backup_dir: base.join("hook-backups"),
             audit_log_path: base.join("audit").join("audit.jsonl"),
-            background_overrides_path: base.join("prefs").join("background_levels.json"),
+            background_overrides_path: base.join("prefs").join("background-overrides.json"),
             rules_dir,
         }
     }
@@ -61,7 +61,7 @@ impl CliPaths {
             registry_path: root.join("sessions").join("registry.json"),
             hook_backup_dir: root.join("hook-backups"),
             audit_log_path: root.join("audit").join("audit.jsonl"),
-            background_overrides_path: root.join("prefs").join("background_levels.json"),
+            background_overrides_path: root.join("prefs").join("background-overrides.json"),
             rules_dir: None,
         }
     }

@@ -54,7 +54,12 @@ pub fn run(
     })?;
 
     let mut registry = load_registry(env.paths)?;
-    let job_adapter = PreAssignedJobController::new(&controller, session_id.clone(), wrapped.identity, wrapped.job_name.clone());
+    let job_adapter = PreAssignedJobController::new(
+        &controller,
+        session_id.clone(),
+        wrapped.identity,
+        wrapped.job_name.clone(),
+    );
     let launcher = ManagedSessionLauncher::new(&job_adapter, env.processes, env.clock);
 
     if wrapped.job_assigned {

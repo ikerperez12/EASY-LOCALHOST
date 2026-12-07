@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use tempfile::TempDir;
 
 use easy_core::{
-    ClosePhase, ClosePlan, ClosePreviewItem, CloseStepOutcome, CloseStepResult, Clock,
+    Clock, ClosePhase, ClosePlan, ClosePreviewItem, CloseStepOutcome, CloseStepResult,
     DefaultRuleLoader, GracefulCloseMethod, ProcessIdentity, RuleLoader, TreeCloseResult,
 };
 

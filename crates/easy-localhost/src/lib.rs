@@ -270,7 +270,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let web_root = tmp.path().join("web-portal");
         std::fs::create_dir_all(&web_root).unwrap();
-        std::fs::write(web_root.join("package.json"), r#"{"name": "@org/web-portal"}"#).unwrap();
+        std::fs::write(
+            web_root.join("package.json"),
+            r#"{"name": "@org/web-portal"}"#,
+        )
+        .unwrap();
 
         let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let http_port = http_listener.local_addr().unwrap().port();
@@ -373,12 +377,8 @@ mod tests {
         assert_eq!(output.ports.len(), 2);
         assert_eq!(output.elapsed_ms, 36);
 
-        let mut by_pid: HashMap<u32, PortInfo> = output
-            .ports
-            .iter()
-            .cloned()
-            .map(|p| (p.pid(), p))
-            .collect();
+        let mut by_pid: HashMap<u32, PortInfo> =
+            output.ports.iter().cloned().map(|p| (p.pid(), p)).collect();
 
         let web = by_pid.remove(&4100).unwrap();
         assert_eq!(web.project_name, "web-portal");

@@ -49,11 +49,7 @@ pub fn is_current_process_elevated() -> EasyResult<bool> {
         )
     };
     if info_ok == 0 {
-        return Err(WindowsError::from_last_error(
-            "GetTokenInformation",
-            "TokenElevation",
-        )
-        .into());
+        return Err(WindowsError::from_last_error("GetTokenInformation", "TokenElevation").into());
     }
 
     Ok(elevation.TokenIsElevated != 0)
@@ -289,8 +285,7 @@ pub fn launch_elevated_request(request: &ElevationRequest) -> EasyResult<Elevati
     }
 
     // SAFETY: `SEE_MASK_NOCLOSEPROCESS` succeeded and returned an owned process handle in `sei.hProcess`.
-    let proc_handle =
-        unsafe { ProcessHandle::from_owned_raw(sei.hProcess, "ShellExecuteExW") }?;
+    let proc_handle = unsafe { ProcessHandle::from_owned_raw(sei.hProcess, "ShellExecuteExW") }?;
 
     let mut exit_code = None;
     if request.wait_for_completion {
@@ -322,7 +317,10 @@ fn build_action_arguments(action: &ElevatedAction) -> EasyResult<Vec<String>> {
                 }
                 .into());
             }
-            let mut args = vec!["--elevated-action".to_string(), "level2-cache-purge".to_string()];
+            let mut args = vec![
+                "--elevated-action".to_string(),
+                "level2-cache-purge".to_string(),
+            ];
             if *flush_modified_list {
                 args.push("--flush-modified".to_string());
             }

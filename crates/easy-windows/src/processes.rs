@@ -9,11 +9,11 @@ use easy_core::{
     EasyResult, GracefulCloseMethod, ImmutableSystemAllowlist, ProcessIdentity,
     ProcessMemoryMetrics, ProcessNode, ProcessProvider, RawProcessInfo, TreeCloseResult,
 };
+use windows_sys::core::BOOL;
 use windows_sys::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation,
     ProcessWow64Information,
 };
-use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_NO_MORE_FILES, HWND, LPARAM, STATUS_SUCCESS, UNICODE_STRING,
     WAIT_OBJECT_0,
@@ -28,9 +28,8 @@ use windows_sys::Win32::System::ProcessStatus::{
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
-    IsWow64Process, WaitForSingleObject, PEB, PROCESS_BASIC_INFORMATION,
-    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, PROCESS_VM_READ,
+    IsWow64Process, WaitForSingleObject, PEB, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, GW_OWNER,
@@ -94,7 +93,7 @@ impl RemoteUnicodeSlice {
         if len == 0 {
             return Ok(0);
         }
-        if len % 2 != 0 || len > MAX_PEB_STRING_BYTES {
+        if !len.is_multiple_of(2) || len > MAX_PEB_STRING_BYTES {
             return Err(());
         }
         if self.max_length_bytes > 0 && self.length_bytes > self.max_length_bytes {
@@ -107,7 +106,7 @@ impl RemoteUnicodeSlice {
         };
         if self.buffer_addr < MIN_VALID_USER_ADDR
             || self.buffer_addr >= max_addr
-            || self.buffer_addr % 2 != 0
+            || !self.buffer_addr.is_multiple_of(2)
         {
             return Err(());
         }
@@ -186,10 +185,7 @@ pub(crate) fn build_process_tree_from_slice(
     for proc_info in all_processes {
         if let Some(ppid) = proc_info.parent_pid {
             if ppid != proc_info.identity.pid {
-                children_by_ppid
-                    .entry(ppid)
-                    .or_default()
-                    .push(proc_info);
+                children_by_ppid.entry(ppid).or_default().push(proc_info);
             }
         }
     }
@@ -262,12 +258,9 @@ fn enumerate_snapshot_entries() -> EasyResult<Vec<SnapshotEntry>> {
         if code == ERROR_NO_MORE_FILES {
             return Ok(Vec::new());
         }
-        return Err(WindowsError::from_win32_code(
-            "Process32FirstW",
-            code,
-            "enumerate processes",
-        )
-        .into());
+        return Err(
+            WindowsError::from_win32_code("Process32FirstW", code, "enumerate processes").into(),
+        );
     }
 
     let mut entries = Vec::with_capacity(256);
@@ -304,18 +297,19 @@ fn inspect_process_entry(
     let pid = entry.pid;
     let windows_session_id = query_windows_session_id(pid);
 
-    let (handle, has_vm_read) = match ProcessHandle::open(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ) {
-        Ok(h) => (Some(h), true),
-        Err(WindowsError::ProcessNotFound { .. }) => return Ok(None),
-        Err(WindowsError::AccessDenied { .. }) => {
-            match ProcessHandle::open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
-                Ok(h) => (Some(h), false),
-                Err(WindowsError::ProcessNotFound { .. }) => return Ok(None),
-                Err(_) => (None, false),
+    let (handle, has_vm_read) =
+        match ProcessHandle::open(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ) {
+            Ok(h) => (Some(h), true),
+            Err(WindowsError::ProcessNotFound { .. }) => return Ok(None),
+            Err(WindowsError::AccessDenied { .. }) => {
+                match ProcessHandle::open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
+                    Ok(h) => (Some(h), false),
+                    Err(WindowsError::ProcessNotFound { .. }) => return Ok(None),
+                    Err(_) => (None, false),
+                }
             }
-        }
-        Err(_) => (None, false),
-    };
+            Err(_) => (None, false),
+        };
 
     let Some(proc_handle) = handle else {
         let identity = ProcessIdentity::unverified_pid(pid)?;
@@ -453,7 +447,9 @@ enum PebAttemptError {
     Unavailable,
 }
 
-fn read_peb_single_attempt(proc_handle: &ProcessHandle) -> Result<PebExtractionResult, PebAttemptError> {
+fn read_peb_single_attempt(
+    proc_handle: &ProcessHandle,
+) -> Result<PebExtractionResult, PebAttemptError> {
     let is_wow64 = is_process_wow64(proc_handle)?;
     if is_wow64 {
         read_peb32_attempt(proc_handle)
@@ -488,17 +484,19 @@ fn read_peb32_attempt(proc_handle: &ProcessHandle) -> Result<PebExtractionResult
     if status != STATUS_SUCCESS {
         return Err(classify_nt_status(status));
     }
-    if peb32_addr < MIN_VALID_USER_ADDR || peb32_addr >= MAX_VALID_USER_ADDR32 {
+    if !(MIN_VALID_USER_ADDR..MAX_VALID_USER_ADDR32).contains(&peb32_addr) {
         return Err(PebAttemptError::Unavailable);
     }
 
-    let params_ptr32 = read_remote_u32(proc_handle, peb32_addr + PEB32_PROCESS_PARAMETERS_OFFSET)? as usize;
-    if params_ptr32 < MIN_VALID_USER_ADDR || params_ptr32 >= MAX_VALID_USER_ADDR32 {
+    let params_ptr32 =
+        read_remote_u32(proc_handle, peb32_addr + PEB32_PROCESS_PARAMETERS_OFFSET)? as usize;
+    if !(MIN_VALID_USER_ADDR..MAX_VALID_USER_ADDR32).contains(&params_ptr32) {
         return Err(PebAttemptError::TransientMutation);
     }
 
     let params_buf = read_remote_bytes(proc_handle, params_ptr32, PARAMS32_READ_LEN)?;
-    let (cwd_slice, cmd_slice) = parse_params32_slices(&params_buf).ok_or(PebAttemptError::TransientMutation)?;
+    let (cwd_slice, cmd_slice) =
+        parse_params32_slices(&params_buf).ok_or(PebAttemptError::TransientMutation)?;
 
     extract_strings_from_slices(proc_handle, cwd_slice, cmd_slice, true)
 }
@@ -521,18 +519,19 @@ fn read_peb64_attempt(proc_handle: &ProcessHandle) -> Result<PebExtractionResult
     }
 
     let peb_addr = pbi.PebBaseAddress as usize;
-    if peb_addr < MIN_VALID_USER_ADDR || peb_addr >= MAX_VALID_USER_ADDR64 {
+    if !(MIN_VALID_USER_ADDR..MAX_VALID_USER_ADDR64).contains(&peb_addr) {
         return Err(PebAttemptError::Unavailable);
     }
 
     let params_offset = offset_of!(PEB, ProcessParameters);
     let params_addr = read_remote_u64(proc_handle, peb_addr + params_offset)? as usize;
-    if params_addr < MIN_VALID_USER_ADDR || params_addr >= MAX_VALID_USER_ADDR64 {
+    if !(MIN_VALID_USER_ADDR..MAX_VALID_USER_ADDR64).contains(&params_addr) {
         return Err(PebAttemptError::TransientMutation);
     }
 
     let params_buf = read_remote_bytes(proc_handle, params_addr, PARAMS64_READ_LEN)?;
-    let (cwd_slice, cmd_slice) = parse_params64_slices(&params_buf).ok_or(PebAttemptError::TransientMutation)?;
+    let (cwd_slice, cmd_slice) =
+        parse_params64_slices(&params_buf).ok_or(PebAttemptError::TransientMutation)?;
 
     extract_strings_from_slices(proc_handle, cwd_slice, cmd_slice, false)
 }
@@ -556,7 +555,9 @@ fn extract_strings_from_slices(
     })
 }
 
-pub(crate) fn parse_params64_slices(buf: &[u8]) -> Option<(RemoteUnicodeSlice, RemoteUnicodeSlice)> {
+pub(crate) fn parse_params64_slices(
+    buf: &[u8],
+) -> Option<(RemoteUnicodeSlice, RemoteUnicodeSlice)> {
     if buf.len() < PARAMS64_READ_LEN {
         return None;
     }
@@ -573,7 +574,9 @@ pub(crate) fn parse_params64_slices(buf: &[u8]) -> Option<(RemoteUnicodeSlice, R
     Some((cwd, cmd))
 }
 
-pub(crate) fn parse_params32_slices(buf: &[u8]) -> Option<(RemoteUnicodeSlice, RemoteUnicodeSlice)> {
+pub(crate) fn parse_params32_slices(
+    buf: &[u8],
+) -> Option<(RemoteUnicodeSlice, RemoteUnicodeSlice)> {
     if buf.len() < PARAMS32_READ_LEN {
         return None;
     }
@@ -665,7 +668,7 @@ fn read_remote_unicode_string(
 
     let raw_bytes = read_remote_bytes(proc_handle, slice.buffer_addr, byte_len)?;
     let mut units = Vec::with_capacity(byte_len / 2);
-    for chunk in raw_bytes.chunks_exact(2) {
+    for chunk in raw_bytes.as_chunks::<2>().0 {
         let unit = u16::from_le_bytes([chunk[0], chunk[1]]);
         if unit == 0 {
             break;
@@ -741,13 +744,15 @@ fn query_command_line_via_nt(proc_handle: &ProcessHandle) -> Option<String> {
     // whose `Buffer` pointer points into the trailing bytes of `buf`.
     let us = unsafe { &*(buf.as_ptr().cast::<UNICODE_STRING>()) };
     let byte_len = us.Length as usize;
-    if byte_len == 0 || byte_len % 2 != 0 || byte_len > MAX_PEB_STRING_BYTES {
+    if byte_len == 0 || !byte_len.is_multiple_of(2) || byte_len > MAX_PEB_STRING_BYTES {
         return None;
     }
     let buf_start = buf.as_ptr() as usize;
     let buf_end = buf_start + buf.len() * size_of::<usize>();
     let str_ptr = us.Buffer as usize;
-    if str_ptr < buf_start + size_of::<UNICODE_STRING>() || str_ptr.saturating_add(byte_len) > buf_end {
+    if str_ptr < buf_start + size_of::<UNICODE_STRING>()
+        || str_ptr.saturating_add(byte_len) > buf_end
+    {
         return None;
     }
     // SAFETY: `str_ptr..str_ptr + byte_len` lies strictly inside `buf`, and `us.Buffer` is UTF-16.
@@ -920,7 +925,9 @@ fn execute_close_plan_impl(
                     exit_code,
                 });
             }
-            RevalidationStatus::IdentityMismatch { actual_creation_time } => {
+            RevalidationStatus::IdentityMismatch {
+                actual_creation_time,
+            } => {
                 skipped_count += 1;
                 steps.push(CloseStepOutcome {
                     identity: item.identity,
@@ -955,7 +962,10 @@ fn execute_close_plan_impl(
                     exit_code: None,
                 });
             }
-            RevalidationStatus::Failed { reason, win32_error } => {
+            RevalidationStatus::Failed {
+                reason,
+                win32_error,
+            } => {
                 failed_count += 1;
                 steps.push(CloseStepOutcome {
                     identity: item.identity,
@@ -975,7 +985,11 @@ fn execute_close_plan_impl(
         match target.item.graceful_method {
             GracefulCloseMethod::WmClose => {
                 if !matches!(
-                    revalidate_target_before_action(target.item.identity, &target.item.name, allowlist),
+                    revalidate_target_before_action(
+                        target.item.identity,
+                        &target.item.name,
+                        allowlist
+                    ),
                     RevalidationStatus::Valid { .. }
                 ) {
                     continue;
@@ -1001,7 +1015,11 @@ fn execute_close_plan_impl(
                 if pid != std::process::id()
                     && is_registered_own_group(target.item.identity)
                     && matches!(
-                        revalidate_target_before_action(target.item.identity, &target.item.name, allowlist),
+                        revalidate_target_before_action(
+                            target.item.identity,
+                            &target.item.name,
+                            allowlist
+                        ),
                         RevalidationStatus::Valid { .. }
                     )
                 {
@@ -1026,7 +1044,10 @@ fn execute_close_plan_impl(
 
     // Step 4: Bounded wait (`plan.graceful_wait_ms`) checking actual process exit.
     if any_graceful_sent && plan.graceful_wait_ms > 0 {
-        wait_bounded_for_exits(&active_targets, Duration::from_millis(plan.graceful_wait_ms));
+        wait_bounded_for_exits(
+            &active_targets,
+            Duration::from_millis(plan.graceful_wait_ms),
+        );
     }
 
     // Re-evaluate who exited gracefully vs who remains alive for Step 5.
@@ -1059,7 +1080,9 @@ fn execute_close_plan_impl(
                     });
                 }
             }
-            LiveCheck::IdentityMismatch { actual_creation_time } => {
+            LiveCheck::IdentityMismatch {
+                actual_creation_time,
+            } => {
                 skipped_count += 1;
                 steps.push(CloseStepOutcome {
                     identity: target.item.identity,
@@ -1143,12 +1166,25 @@ fn execute_close_plan_impl(
 }
 
 enum RevalidationStatus {
-    Valid { min_creation_time: u64 },
-    AlreadyExited { exit_code: Option<u32> },
-    IdentityMismatch { actual_creation_time: u64 },
-    Protected { reason: String },
-    AccessDenied { win32_error: u32 },
-    Failed { reason: String, win32_error: Option<u32> },
+    Valid {
+        min_creation_time: u64,
+    },
+    AlreadyExited {
+        exit_code: Option<u32>,
+    },
+    IdentityMismatch {
+        actual_creation_time: u64,
+    },
+    Protected {
+        reason: String,
+    },
+    AccessDenied {
+        win32_error: u32,
+    },
+    Failed {
+        reason: String,
+        win32_error: Option<u32>,
+    },
 }
 
 fn revalidate_target_before_action(
@@ -1209,12 +1245,9 @@ fn revalidate_target_before_action(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| fallback_name.to_string());
 
-    if let Some(reason) = allowlist.is_protected(
-        identity.pid,
-        session_id,
-        &live_name,
-        exe_path.as_deref(),
-    ) {
+    if let Some(reason) =
+        allowlist.is_protected(identity.pid, session_id, &live_name, exe_path.as_deref())
+    {
         return RevalidationStatus::Protected { reason };
     }
 
@@ -1300,7 +1333,9 @@ fn force_terminate_single_node(
                 exit_code,
             };
         }
-        RevalidationStatus::IdentityMismatch { actual_creation_time } => {
+        RevalidationStatus::IdentityMismatch {
+            actual_creation_time,
+        } => {
             return CloseStepOutcome {
                 identity,
                 phase,
@@ -1332,7 +1367,10 @@ fn force_terminate_single_node(
                 exit_code: None,
             };
         }
-        RevalidationStatus::Failed { reason, win32_error } => {
+        RevalidationStatus::Failed {
+            reason,
+            win32_error,
+        } => {
             return CloseStepOutcome {
                 identity,
                 phase,
@@ -1489,7 +1527,8 @@ fn find_survivor_descendants(
             if !seen_pids.insert(child.pid) {
                 continue;
             }
-            let Ok(handle) = ProcessHandle::open(child.pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
+            let Ok(handle) = ProcessHandle::open(child.pid, PROCESS_QUERY_LIMITED_INFORMATION)
+            else {
                 continue;
             };
             let Ok(child_creation) = handle.creation_time() else {
@@ -1606,7 +1645,8 @@ mod tests {
         assert_eq!(single.identity, current.identity);
 
         // Wrong creation_time must return None (anti-PID-reuse protection).
-        let wrong = ProcessIdentity::new(pid, current.identity.creation_time.wrapping_add(1)).unwrap();
+        let wrong =
+            ProcessIdentity::new(pid, current.identity.creation_time.wrapping_add(1)).unwrap();
         assert!(provider.get_process(wrong).unwrap().is_none());
     }
 
@@ -1839,7 +1879,9 @@ mod tests {
                 ports: Vec::new(),
             }],
         );
-        let kill_res = provider.execute_close_plan(&valid_plan, &allowlist).unwrap();
+        let kill_res = provider
+            .execute_close_plan(&valid_plan, &allowlist)
+            .unwrap();
         assert!(kill_res.survivor_pass_ran);
         assert_eq!(kill_res.terminated_count, 1);
         assert_eq!(kill_res.failed_count, 0);
@@ -1884,7 +1926,9 @@ mod tests {
         assert_eq!(tree.identity, parent_info.identity);
         assert!(!tree.has_top_level_hwnd);
         assert!(
-            tree.children.iter().any(|c| c.identity.pid == grandchild_pid),
+            tree.children
+                .iter()
+                .any(|c| c.identity.pid == grandchild_pid),
             "expected grandchild pid {grandchild_pid} under parent {parent_pid}"
         );
 

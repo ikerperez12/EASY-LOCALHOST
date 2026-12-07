@@ -4,9 +4,9 @@ use std::path::Path;
 use tracing::{debug, warn};
 
 use easy_core::{
-    DockerClient, DockerPortMapping, EasyError, ListenerOrigin, PortInfo, PortStatus,
-    ProcessIdentity, ProcessProvider, Protocol, RawListeningSocket, RawProcessInfo,
-    SocketAddressKind, NetworkProvider,
+    DockerClient, DockerPortMapping, EasyError, ListenerOrigin, NetworkProvider, PortInfo,
+    PortStatus, ProcessIdentity, ProcessProvider, Protocol, RawListeningSocket, RawProcessInfo,
+    SocketAddressKind,
 };
 
 use crate::errors::{LocalhostError, LocalhostResult};
@@ -187,7 +187,9 @@ impl LocalhostScanner {
 }
 
 /// Filters to TCP localhost-scope sockets (`pid > 0`, `port > 0`) and deduplicates per `(port, pid)`.
-fn deduplicate_localhost_sockets(raw_sockets: &[RawListeningSocket]) -> Vec<(u16, u32, SocketAddressKind)> {
+fn deduplicate_localhost_sockets(
+    raw_sockets: &[RawListeningSocket],
+) -> Vec<(u16, u32, SocketAddressKind)> {
     let mut best_by_key: HashMap<(u16, u32), SocketAddressKind> = HashMap::new();
 
     for socket in raw_sockets {
@@ -257,7 +259,10 @@ fn build_port_info(
                     &owned_proc
                 }
                 Ok(None) | Err(EasyError::ProcessNotFound { .. }) => {
-                    debug!(pid, port, "process exited between socket scan and inspection");
+                    debug!(
+                        pid,
+                        port, "process exited between socket scan and inspection"
+                    );
                     return None;
                 }
                 Err(EasyError::AccessDenied { .. }) => {
@@ -277,17 +282,14 @@ fn build_port_info(
     };
 
     if !raw_proc.is_accessible {
-        let mut info = build_access_denied_port_info(
-            port,
-            raw_proc.identity,
-            address_kind,
-            docker_mappings,
-        );
+        let mut info =
+            build_access_denied_port_info(port, raw_proc.identity, address_kind, docker_mappings);
         let trimmed_name = raw_proc.name.trim();
         if !trimmed_name.is_empty() {
             info.process_name = trimmed_name.to_string();
         }
-        info.origin = resolve_listener_origin(port, address_kind, &info.process_name, "", docker_mappings);
+        info.origin =
+            resolve_listener_origin(port, address_kind, &info.process_name, "", docker_mappings);
         return Some(info);
     }
 
@@ -315,7 +317,12 @@ fn build_port_info(
         _ => infer_working_directory(&command_args, &exe_path),
     };
 
-    let mut info = PortInfo::new(port, raw_proc.identity, &process_name, PortStatus::Listening);
+    let mut info = PortInfo::new(
+        port,
+        raw_proc.identity,
+        &process_name,
+        PortStatus::Listening,
+    );
     info.exe_path = exe_path;
     info.cwd = cwd;
     info.protocol = Protocol::Tcp;
@@ -855,10 +862,7 @@ mod tests {
         let script = tmp.path().join("server.py");
         std::fs::write(&script, "print('hello')").unwrap();
         let inferred_file_parent = infer_working_directory(
-            &[
-                "python".to_string(),
-                script.to_string_lossy().into_owned(),
-            ],
+            &["python".to_string(), script.to_string_lossy().into_owned()],
             "",
         );
         assert_eq!(inferred_file_parent, dir_str);
@@ -878,7 +882,10 @@ mod tests {
         let scanner = LocalhostScanner::new();
         assert!(scanner.scan(&processes, &denied_net, None).is_err());
         assert_eq!(
-            scanner.scan_lenient(&processes, &denied_net, None).unwrap().len(),
+            scanner
+                .scan_lenient(&processes, &denied_net, None)
+                .unwrap()
+                .len(),
             0
         );
 

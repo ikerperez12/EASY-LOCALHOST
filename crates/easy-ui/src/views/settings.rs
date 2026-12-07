@@ -1,7 +1,5 @@
 use easy_core::{sanitize_command_line, AuditConfig, SessionTool};
-use egui::{
-    CornerRadius, FontFamily, FontId, Frame, Margin, RichText, ScrollArea, Stroke,
-};
+use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, RichText, ScrollArea, Stroke};
 use egui_extras::{Column, TableBuilder};
 
 use crate::state::{
@@ -197,7 +195,10 @@ fn render_hook_installer_and_diff(
             let allow_repo = state.custom_hook_repo_authorized;
 
             if ui
-                .add(styled_button("Previsualizar Diff", ButtonVariant::Secondary))
+                .add(styled_button(
+                    "Previsualizar Diff",
+                    ButtonVariant::Secondary,
+                ))
                 .clicked()
             {
                 state.dispatch_extended(
@@ -292,9 +293,18 @@ fn render_hook_installer_and_diff(
         if let Some(verify) = &state.hook_verify_report {
             ui.add_space(6.0);
             let color = if verify.ok { ACCENT } else { WARNING };
-            ui.label(RichText::new(&verify.summary).color(color).strong().size(11.5));
+            ui.label(
+                RichText::new(&verify.summary)
+                    .color(color)
+                    .strong()
+                    .size(11.5),
+            );
             for detail in &verify.details {
-                ui.label(RichText::new(format!("· {detail}")).color(TEXT_SOFT).size(10.5));
+                ui.label(
+                    RichText::new(format!("· {detail}"))
+                        .color(TEXT_SOFT)
+                        .size(10.5),
+                );
             }
         }
     });

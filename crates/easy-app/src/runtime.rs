@@ -5,20 +5,20 @@ use std::time::Duration;
 use easy_core::{
     AiSession, AuditLogger, Clock, ClosePlan, DockerClient, EasyError, EasyResult,
     ImmutableSystemAllowlist, JobController, MemoryProvider, NetworkProvider, PortInfo,
-    ProcessIdentity, ProcessNode, ProcessProvider, RawProcessInfo,
-    SessionSource, SystemClock, SystemSnapshot, TreeCloseResult, UiCommand,
+    ProcessIdentity, ProcessNode, ProcessProvider, RawProcessInfo, SessionSource, SystemClock,
+    SystemSnapshot, TreeCloseResult, UiCommand,
 };
 use easy_localhost::LocalhostPipeline;
 use easy_monitor::{
     build_baseline_snapshot, BackgroundAppManager, BoxFuture, MetricsCollector, MetricsHistory,
     MonitorError, MonitorResult, SamplingConfig, SamplingCoordinator, SamplingCoordinatorHandle,
-    SnapshotSampler, DEFAULT_METRICS_HISTORY_CAPACITY,
+    SnapshotSampler, WindowVisibility, DEFAULT_METRICS_HISTORY_CAPACITY,
 };
 use easy_sessions::{
     AiFingerprintEngine, HookInstaller, ManagedSessionLauncher, OrphanReaper, ReaperConfig,
     SessionRegistry,
 };
-use easy_ui::{UiCommandSink, UiUpdateEvent};
+use easy_ui::{ExtendedUiAction, UiCommandSink, UiUpdateEvent};
 use easy_windows::{
     WindowsDockerClient, WindowsJobController, WindowsMemoryProvider, WindowsNetworkProvider,
     WindowsProcessProvider,
@@ -140,9 +140,8 @@ impl SharedEngineState {
                     error = %err,
                     "failed to open session registry; starting with empty state"
                 );
-                SessionRegistry::open(&paths.sessions_registry_path).unwrap_or_else(|_| {
-                    SessionRegistry::in_memory()
-                })
+                SessionRegistry::open(&paths.sessions_registry_path)
+                    .unwrap_or_else(|_| SessionRegistry::in_memory())
             }
         };
 
@@ -264,7 +263,10 @@ impl LiveSnapshotSampler {
         }
     }
 
-    async fn run_cycle(&self, cancel: &tokio_util::sync::CancellationToken) -> MonitorResult<SystemSnapshot> {
+    async fn run_cycle(
+        &self,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> MonitorResult<SystemSnapshot> {
         let started_ms = self.providers.clock.monotonic_ms();
 
         // Stage 1 + 2 (synchronous Win32 / Docker pipe / project disk markers) in `spawn_blocking`.
@@ -369,8 +371,10 @@ fn reconcile_snapshot_state(
         debug!(error = %err, "session registry reload degraded; keeping in-memory sessions");
     }
 
-    let cycle_provider =
-        SingleCycleProcessSnapshot::new(Arc::clone(&cached_processes), Arc::clone(&providers.process));
+    let cycle_provider = SingleCycleProcessSnapshot::new(
+        Arc::clone(&cached_processes),
+        Arc::clone(&providers.process),
+    );
     let launcher = ManagedSessionLauncher::new(
         &*providers.job_controller,
         &cycle_provider,
@@ -398,7 +402,12 @@ fn reconcile_snapshot_state(
         debug!(error = %err, "failed to reconcile missing active session roots");
     }
 
-    sync_session_associated_ports(&mut guard.registry, &ports, &cached_processes, &*providers.clock);
+    sync_session_associated_ports(
+        &mut guard.registry,
+        &ports,
+        &cached_processes,
+        &*providers.clock,
+    );
 
     let state = &mut *guard;
     let orphans = state.reaper.tick(
@@ -407,7 +416,9 @@ fn reconcile_snapshot_state(
         &state.allowlist,
         &*providers.clock,
     );
-    let background_apps = state.background_manager.classify_processes(&cached_processes);
+    let background_apps = state
+        .background_manager
+        .classify_processes(&cached_processes);
     state.metrics_collector.record_system_metrics(system_memory);
     state.metrics_collector.attribute_categories(
         &cached_processes,
@@ -415,7 +426,9 @@ fn reconcile_snapshot_state(
         &ports,
         &background_apps,
     );
-    let hooks = state.hook_installer.inspect_hook_matrix(Some(&state.registry));
+    let hooks = state
+        .hook_installer
+        .inspect_hook_matrix(Some(&state.registry));
     let sessions: Vec<AiSession> = state.registry.sessions().cloned().collect();
 
     state.latest_ports = ports.clone();
@@ -442,7 +455,8 @@ fn sync_session_associated_ports(
     processes: &[RawProcessInfo],
     clock: &dyn Clock,
 ) {
-    let mut parent_by_pid: HashMap<u32, (Option<u32>, u64)> = HashMap::with_capacity(processes.len());
+    let mut parent_by_pid: HashMap<u32, (Option<u32>, u64)> =
+        HashMap::with_capacity(processes.len());
     for proc_info in processes {
         parent_by_pid.insert(
             proc_info.identity.pid,
@@ -450,11 +464,7 @@ fn sync_session_associated_ports(
         );
     }
 
-    let active_sessions: Vec<AiSession> = registry
-        .active_sessions()
-        .into_iter()
-        .cloned()
-        .collect();
+    let active_sessions: Vec<AiSession> = registry.active_sessions().into_iter().cloned().collect();
     let now = clock.now_utc();
     let mut changed = false;
 
@@ -463,9 +473,9 @@ fn sync_session_associated_ports(
         for port in ports {
             let direct = session.root_identity == Some(port.identity)
                 || session.tracked_children.contains(&port.identity);
-            let descendant = session.root_identity.is_some_and(|root| {
-                is_verified_descendant(port.identity, root, &parent_by_pid)
-            });
+            let descendant = session
+                .root_identity
+                .is_some_and(|root| is_verified_descendant(port.identity, root, &parent_by_pid));
             if direct || descendant {
                 owned_ports.insert(port.port);
             }
@@ -641,6 +651,17 @@ impl AppRuntime {
                         let Some(action) = maybe_action else {
                             break;
                         };
+                        if let ExtendedUiAction::WindowVisibilityChanged { visible } = action {
+                            let visibility = if visible {
+                                WindowVisibility::Visible
+                            } else {
+                                WindowVisibility::MinimizedToTray
+                            };
+                            if ext_handle.set_visibility(visibility).is_err() {
+                                break;
+                            }
+                            continue;
+                        }
                         match executor.execute_extended_action(action, &ext_cancel).await {
                             Ok(true) => {
                                 let _ = ext_handle.refresh_now().await;
@@ -672,11 +693,11 @@ impl AppRuntime {
     }
 
     /// Waits for the next published [`Arc<SystemSnapshot>`] up to `timeout`.
-    pub fn wait_for_next_snapshot(&self, timeout: Duration) -> AppResult<Arc<SystemSnapshot>> {
+    fn wait_for_next_snapshot(&mut self, timeout: Duration) -> AppResult<Arc<SystemSnapshot>> {
         let Some(rt) = &self.runtime else {
             return Err(AppError::Monitor(MonitorError::CoordinatorStopped));
         };
-        let mut rx = self.snapshot_rx.clone();
+        let rx = &mut self.snapshot_rx;
         rt.block_on(async move {
             tokio::time::timeout(timeout, rx.changed())
                 .await
@@ -691,9 +712,12 @@ impl AppRuntime {
     /// Runs the native `eframe` Graphite/Lime desktop window on the main thread and cleanly shuts
     /// down all background Tokio tasks upon exit.
     pub fn run_gui(mut self) -> AppResult<()> {
-        let updates_rx = self.updates_rx.take().ok_or_else(|| AppError::InvalidActionInput {
-            reason: "UI updates receiver already taken".to_string(),
-        })?;
+        let updates_rx = self
+            .updates_rx
+            .take()
+            .ok_or_else(|| AppError::InvalidActionInput {
+                reason: "UI updates receiver already taken".to_string(),
+            })?;
         let snapshot_rx = self.snapshot_rx.clone();
         let ui_sink = self.ui_sink.clone();
         let ui_events = self.ui_events.clone();
@@ -720,15 +744,13 @@ impl AppRuntime {
         Ok(())
     }
 
-    /// Executes 1 real live sampling cycle, verifies command dispatch, and shuts down cleanly.
-    pub fn run_headless_smoke(self) -> AppResult<Arc<SystemSnapshot>> {
-        let snapshot = self.wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT)?;
+    /// Waits for the initial sample and verifies that a refresh publishes a new snapshot.
+    pub fn run_headless_smoke(mut self) -> AppResult<Arc<SystemSnapshot>> {
+        self.wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT)?;
         self.ui_sink.send_command(UiCommand::RefreshNow)?;
-        let refreshed = self
-            .wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT)
-            .unwrap_or(snapshot);
+        let refreshed = self.wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT);
         let _history = self.shutdown();
-        Ok(refreshed)
+        refreshed
     }
 
     /// Signals `CancellationToken` shutdown and awaits all background runtime tasks cleanly.

@@ -23,18 +23,19 @@ pub use app::{default_native_options, run_desktop_ui, EasyLocalhostUiApp};
 pub use error::{UiError, UiResult};
 pub use state::{
     background_level_badge, build_close_plan_from_tree, build_port_groups,
-    build_post_session_cleanup_preview, derive_group_path, derive_group_title,
-    format_bytes_binary, format_localhost_summary_bar, format_relative_age,
-    format_signed_bytes_delta, format_three_metric_summary, forward_snapshot_repaints,
-    graceful_method_label, hook_compatibility_badge, human_confidence_label,
-    is_port_in_active_session, orphan_state_badge, port_health_badge, session_source_label,
-    session_state_badge, session_tool_label, truncate_path, ActiveView, BadgeStyle,
-    CleanupDryRunItem, CleanupDryRunPreview, CleanupWizardSelection, ClosePreviewModalState,
-    ExtendedUiAction, HookDiffPreview, HookVerifyReport, PortGroupViewModel, PortRowViewModel,
-    SnapshotReceiver, ThreeMetricMemorySummary, UiCommandSink, UiPresentationState, UiUpdateEvent,
-    WindowLayoutMode,
+    build_post_session_cleanup_preview, derive_group_path, derive_group_title, format_bytes_binary,
+    format_localhost_summary_bar, format_relative_age, format_signed_bytes_delta,
+    format_three_metric_summary, forward_snapshot_repaints, graceful_method_label,
+    hook_compatibility_badge, human_confidence_label, is_port_in_active_session,
+    orphan_state_badge, port_health_badge, session_source_label, session_state_badge,
+    session_tool_label, truncate_path, ActiveView, BadgeStyle, CleanupDryRunItem,
+    CleanupDryRunPreview, CleanupWizardSelection, ClosePreviewModalState, ExtendedUiAction,
+    HookDiffPreview, HookVerifyReport, PortGroupViewModel, PortRowViewModel, SnapshotReceiver,
+    ThreeMetricMemorySummary, UiCommandSink, UiPresentationState, UiUpdateEvent, WindowLayoutMode,
 };
-pub use tray::{resolve_menu_action, resolve_tray_icon_action, TrayAction, TrayController, TrayMenuIds};
+pub use tray::{
+    resolve_menu_action, resolve_tray_icon_action, TrayAction, TrayController, TrayMenuIds,
+};
 
 /// Framework-agnostic compact header/footer summary derived from [`AppState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,10 +76,9 @@ mod tests {
         AiAttribution, AiSession, AppHealthStatus, AuditAction, AuditEntry, BackgroundAppEntry,
         BackgroundAppLevel, CleanupOutcome, GracefulCloseMethod, HealthStatus, HookCompatibility,
         HookStatus, HttpProbeMethod, HttpResponseKind, ListenerOrigin, OrphanCandidate,
-        OrphanState, PortHealthProbe, PortInfo, ProcessIdentity, ProcessMemoryMetrics,
-        ProcessNode, ProjectConfidence, ProjectMatch, RefreshMode, SessionId,
-        SessionLifecycleState, SessionSource, SessionTool, SystemMemoryMetrics, SystemSnapshot,
-        UiCommand,
+        OrphanState, PortHealthProbe, PortInfo, ProcessIdentity, ProcessMemoryMetrics, ProcessNode,
+        ProjectConfidence, ProjectMatch, RefreshMode, SessionId, SessionLifecycleState,
+        SessionSource, SessionTool, SystemMemoryMetrics, SystemSnapshot, UiCommand,
     };
     use tokio::sync::watch;
     use tray_icon::menu::MenuId;
@@ -256,7 +256,8 @@ mod tests {
         wsl_port.command_line =
             Some("node.exe cli.js --api-key=secret-key --token tok_123".to_string());
 
-        let mut docker_port = PortInfo::new(5432, id, "com.docker.backend.exe", PortStatus::Listening);
+        let mut docker_port =
+            PortInfo::new(5432, id, "com.docker.backend.exe", PortStatus::Listening);
         docker_port.origin = ListenerOrigin::DockerContainer {
             container_name: Some("pg-dev".to_string()),
             compose_project: Some("nexoip-stack".to_string()),
@@ -352,11 +353,19 @@ mod tests {
             ],
         };
 
-        let ports = vec![PortInfo::new(5173, child_id, "vite.exe", PortStatus::Active)];
+        let ports = vec![PortInfo::new(
+            5173,
+            child_id,
+            "vite.exe",
+            PortStatus::Active,
+        )];
         let plan = build_close_plan_from_tree(root_id, Some(&tree), &ports, "node.exe", 0);
 
         assert_eq!(plan.items.len(), 3);
-        assert_eq!(plan.items[0].graceful_method, GracefulCloseMethod::CtrlBreakOwnGroup);
+        assert_eq!(
+            plan.items[0].graceful_method,
+            GracefulCloseMethod::CtrlBreakOwnGroup
+        );
         assert_eq!(plan.items[1].depth, 1);
         assert_eq!(plan.items[1].ports, vec![5173]);
         assert_eq!(plan.items[1].graceful_method, GracefulCloseMethod::WmClose);
@@ -484,14 +493,14 @@ mod tests {
         );
 
         // User explicitly includes the forgotten port :5173, and attempts to force protected/active items.
-        state
-            .cleanup_selection
-            .selected_ports
-            .insert((5173, forgotten_port_id.pid, forgotten_port_id.creation_time), true);
-        state
-            .cleanup_selection
-            .selected_ports
-            .insert((3000, active_port_id.pid, active_port_id.creation_time), true);
+        state.cleanup_selection.selected_ports.insert(
+            (5173, forgotten_port_id.pid, forgotten_port_id.creation_time),
+            true,
+        );
+        state.cleanup_selection.selected_ports.insert(
+            (3000, active_port_id.pid, active_port_id.creation_time),
+            true,
+        );
         state
             .cleanup_selection
             .selected_orphans
@@ -642,10 +651,7 @@ mod tests {
             resolve_menu_action(&ids, &ids.open_cleanup),
             Some(TrayAction::OpenPostSessionCleanup)
         );
-        assert_eq!(
-            resolve_menu_action(&ids, &ids.quit),
-            Some(TrayAction::Quit)
-        );
+        assert_eq!(resolve_menu_action(&ids, &ids.quit), Some(TrayAction::Quit));
         assert_eq!(resolve_menu_action(&ids, &MenuId::new("unknown")), None);
 
         let left_click = TrayIconEvent::Click {
@@ -696,7 +702,10 @@ mod tests {
         assert_eq!(human_confidence_label(0.70), "Media");
         assert_eq!(human_confidence_label(0.40), "Baja");
 
-        assert_eq!(session_state_badge(SessionLifecycleState::Active).label, "Activa");
+        assert_eq!(
+            session_state_badge(SessionLifecycleState::Active).label,
+            "Activa"
+        );
         assert_eq!(
             session_state_badge(SessionLifecycleState::ClosedCleanly).label,
             "Cerrada limpiamente"
@@ -750,14 +759,28 @@ mod tests {
         );
 
         let now = Utc::now();
-        assert_eq!(format_relative_age(now - Duration::seconds(25), now), "hace 25 s");
-        assert_eq!(format_relative_age(now - Duration::minutes(14), now), "hace 14 min");
-        assert_eq!(format_relative_age(now - Duration::hours(3), now), "hace 3 h");
+        assert_eq!(
+            format_relative_age(now - Duration::seconds(25), now),
+            "hace 25 s"
+        );
+        assert_eq!(
+            format_relative_age(now - Duration::minutes(14), now),
+            "hace 14 min"
+        );
+        assert_eq!(
+            format_relative_age(now - Duration::hours(3), now),
+            "hace 3 h"
+        );
 
         // Close preview modal workflow: opens pending modal, updates from ClosePreviewReady, confirms CloseProcessTree.
         let target_id = ProcessIdentity::new(888, 7777).unwrap();
         let mut snap = empty_snapshot();
-        snap.ports = vec![PortInfo::new(3000, target_id, "node.exe", PortStatus::Active)];
+        snap.ports = vec![PortInfo::new(
+            3000,
+            target_id,
+            "node.exe",
+            PortStatus::Active,
+        )];
         let mut state = UiPresentationState::new(Arc::new(snap));
         let (sink, mut cmd_rx, _) = UiCommandSink::channel_pair();
 
@@ -768,7 +791,13 @@ mod tests {
             ":3000 — node.exe".to_string(),
             &sink,
         );
-        assert!(state.close_preview_modal.as_ref().unwrap().awaiting_backend_tree);
+        assert!(
+            state
+                .close_preview_modal
+                .as_ref()
+                .unwrap()
+                .awaiting_backend_tree
+        );
         assert!(matches!(
             cmd_rx.try_recv().unwrap(),
             UiCommand::PreviewCloseProcess { identity } if identity == target_id
@@ -785,7 +814,13 @@ mod tests {
             plan: updated_plan,
             source_label: ":3000 — node.exe".to_string(),
         });
-        assert!(!state.close_preview_modal.as_ref().unwrap().awaiting_backend_tree);
+        assert!(
+            !state
+                .close_preview_modal
+                .as_ref()
+                .unwrap()
+                .awaiting_backend_tree
+        );
 
         state.confirm_close_preview(&sink);
         assert!(state.close_preview_modal.is_none());

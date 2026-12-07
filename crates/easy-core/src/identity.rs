@@ -187,7 +187,7 @@ mod tests {
         assert!(SessionId::parse("../escape").is_err());
         assert!(SessionId::parse("sess/123").is_err());
         assert!(SessionId::parse("sess 123").is_err());
-        assert!(SessionId::parse(&"a".repeat(129)).is_err());
+        assert!(SessionId::parse("a".repeat(129)).is_err());
 
         let parsed = SessionId::parse("claude_session-01").unwrap();
         assert_eq!(parsed.as_str(), "claude_session-01");

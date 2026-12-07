@@ -21,7 +21,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 criterion = "0.8"
-easy-windows = { path = "../easy-windows" }
+easy-windows.workspace = true
 insta = { version = "1", features = ["json"] }
 tempfile.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "test-util"] }

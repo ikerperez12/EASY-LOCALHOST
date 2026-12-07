@@ -102,14 +102,20 @@ fn run_install(
     if dry_run {
         let preview = installer.preview_install(&tool, target)?;
         if json {
-            return CliExit::ok(to_json_pretty(&preview, "serializing hook install preview")?);
+            return CliExit::ok(to_json_pretty(
+                &preview,
+                "serializing hook install preview",
+            )?);
         }
         return CliExit::ok(render_install_preview(&preview));
     }
 
     let outcome = installer.install(&tool, target, allow_project_dir, env.clock)?;
     if json {
-        return CliExit::ok(to_json_pretty(&outcome, "serializing hook install outcome")?);
+        return CliExit::ok(to_json_pretty(
+            &outcome,
+            "serializing hook install outcome",
+        )?);
     }
     CliExit::ok(render_install_outcome(&outcome))
 }
@@ -175,8 +181,12 @@ fn run_verify(
         let mut reports = Vec::with_capacity(tools_to_verify.len());
         for tool in &tools_to_verify {
             let target_to_check = resolve_verify_target(&installer, tool, None)?;
-            match installer.verify_hooks(tool, target_to_check.as_deref(), &verify_reg_path, env.clock)
-            {
+            match installer.verify_hooks(
+                tool,
+                target_to_check.as_deref(),
+                &verify_reg_path,
+                env.clock,
+            ) {
                 Ok(r) => reports.push(r),
                 Err(err) => {
                     cleanup_verify_file(&verify_reg_path);
@@ -186,7 +196,9 @@ fn run_verify(
         }
         cleanup_verify_file(&verify_reg_path);
 
-        let all_ok = reports.iter().all(|r| r.round_trip_ok && r.privacy_minimized);
+        let all_ok = reports
+            .iter()
+            .all(|r| r.round_trip_ok && r.privacy_minimized);
         let payload = HookVerifyAllReport {
             all_ok,
             reports,
@@ -345,7 +357,9 @@ pub fn run_hook_stop_with_stdin(
                     .get_process(*child)
                     .ok()
                     .flatten()
-                    .is_some_and(|live| child.matches_live(live.identity.pid, live.identity.creation_time))
+                    .is_some_and(|live| {
+                        child.matches_live(live.identity.pid, live.identity.creation_time)
+                    })
             })
             .collect(),
         _ => Vec::new(),
@@ -490,7 +504,10 @@ fn render_verify_single(report: &HookVerificationReport) -> String {
 }
 
 fn render_verify_all(payload: &HookVerifyAllReport) -> String {
-    let mut lines = vec![format!("Hook Verification Matrix: all_ok={}", payload.all_ok)];
+    let mut lines = vec![format!(
+        "Hook Verification Matrix: all_ok={}",
+        payload.all_ok
+    )];
     for report in &payload.reports {
         lines.push(format!("  - {}", render_verify_single(report)));
     }

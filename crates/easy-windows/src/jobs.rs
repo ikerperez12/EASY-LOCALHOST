@@ -6,9 +6,9 @@ use std::sync::Mutex;
 use easy_core::{EasyError, EasyResult, JobController, ProcessIdentity, SessionId};
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP,
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SET_QUOTA, PROCESS_TERMINATE, STARTF_USESHOWWINDOW, STARTUPINFOW,
+    CreateProcessW, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+    CREATE_SUSPENDED, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    PROCESS_TERMINATE, STARTF_USESHOWWINDOW, STARTUPINFOW,
 };
 
 use crate::error::WindowsError;
@@ -145,13 +145,10 @@ impl JobController for WindowsJobController {
         let proc_handle =
             ProcessHandle::open_verified(identity, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
 
-        let mut guard = self
-            .active_jobs
-            .lock()
-            .map_err(|_| EasyError::Platform {
-                operation: "job_controller_lock".to_string(),
-                message: "active job registry lock poisoned".to_string(),
-            })?;
+        let mut guard = self.active_jobs.lock().map_err(|_| EasyError::Platform {
+            operation: "job_controller_lock".to_string(),
+            message: "active job registry lock poisoned".to_string(),
+        })?;
 
         if let Some(existing_job) = guard.get(&job_name) {
             existing_job.assign_process(&proc_handle)?;
@@ -275,7 +272,8 @@ pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedPro
 
     // Wrap BOTH kernel handles immediately so any subsequent error cleans them up via RAII.
     // SAFETY: `CreateProcessW` returned non-zero and populated owned `hProcess` and `hThread`.
-    let process_handle = unsafe { ProcessHandle::from_owned_raw(proc_info.hProcess, "CreateProcessW") }?;
+    let process_handle =
+        unsafe { ProcessHandle::from_owned_raw(proc_info.hProcess, "CreateProcessW") }?;
     // SAFETY: `CreateProcessW` populated owned `hThread`.
     let thread_handle =
         unsafe { OwnedHandle::from_raw(proc_info.hThread, "thread", "CreateProcessW") }?;
@@ -285,7 +283,8 @@ pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedPro
         Ok(_) => {
             let _ = process_handle.terminate(1);
             return Err(WindowsError::InvalidInput {
-                message: "GetProcessTimes returned zero creation_time for wrapped child".to_string(),
+                message: "GetProcessTimes returned zero creation_time for wrapped child"
+                    .to_string(),
             }
             .into());
         }
@@ -304,7 +303,8 @@ pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedPro
     };
 
     // Step 4: Assign suspended process to Job Object, strictly checking Win32 return status.
-    let (assigned_job, job_assigned, backup_reason) = match job_handle.assign_process(&process_handle)
+    let (assigned_job, job_assigned, backup_reason) = match job_handle
+        .assign_process(&process_handle)
     {
         Ok(()) => (
             Some(job_handle),
@@ -327,7 +327,9 @@ pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedPro
             (
                 None,
                 false,
-                format!("Job assignment denied by environment ({err}); passive scanner backup required"),
+                format!(
+                    "Job assignment denied by environment ({err}); passive scanner backup required"
+                ),
             )
         }
     };
@@ -444,10 +446,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(150));
             let probe = ProcessHandle::open(id.pid, PROCESS_QUERY_LIMITED_INFORMATION);
             let still_same_live = match probe {
-                Ok(h) => h.creation_time().ok() == Some(id.creation_time) && h.is_alive().unwrap_or(false),
+                Ok(h) => {
+                    h.creation_time().ok() == Some(id.creation_time)
+                        && h.is_alive().unwrap_or(false)
+                }
                 Err(_) => false,
             };
-            assert!(!still_same_live, "KILL_ON_JOB_CLOSE must terminate wrapped tree on Drop");
+            assert!(
+                !still_same_live,
+                "KILL_ON_JOB_CLOSE must terminate wrapped tree on Drop"
+            );
         } else {
             let _ = wrapped.terminate();
         }
