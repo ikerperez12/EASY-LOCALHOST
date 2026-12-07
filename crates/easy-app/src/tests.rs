@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::actions::{find_chrome, validate_loopback_browser_url};
+use crate::actions::{find_chrome, validate_local_folder_target, validate_loopback_browser_url};
 use crate::config::{AppPaths, AppSettings};
 use crate::{parse_cli_args, CliMode};
 
@@ -77,7 +77,55 @@ fn browser_prefers_the_first_installed_chrome() {
         exe
     };
     let user_chrome = chrome(user);
-    assert_eq!(find_chrome(roots.clone()), Some(user_chrome));
+    assert_eq!(
+        std::fs::canonicalize(find_chrome(roots.clone()).unwrap()).unwrap(),
+        std::fs::canonicalize(user_chrome).unwrap()
+    );
     let system_chrome = chrome(system_x86);
-    assert_eq!(find_chrome(roots), Some(system_chrome));
+    assert_eq!(
+        std::fs::canonicalize(find_chrome(roots).unwrap()).unwrap(),
+        std::fs::canonicalize(system_chrome).unwrap()
+    );
+}
+
+#[test]
+fn folder_action_accepts_local_files_and_rejects_special_path_syntax() {
+    let fixture = tempfile::tempdir().unwrap();
+    let folder = fixture.path().join("Proyecto ñ local");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("index.html");
+    std::fs::File::create(&file).unwrap();
+    let expected = std::fs::canonicalize(&folder).unwrap();
+    for path in [&file, &folder] {
+        assert_eq!(
+            std::fs::canonicalize(validate_local_folder_target(path).unwrap()).unwrap(),
+            expected
+        );
+    }
+
+    let alias = fixture.path().join("alias");
+    match std::os::windows::fs::symlink_dir(&folder, &alias) {
+        Ok(()) => assert!(validate_local_folder_target(&alias.join("index.html")).is_err()),
+        Err(err) if err.raw_os_error() == Some(1314) => (),
+        Err(err) => panic!("failed to create a directory-link fixture: {err}"),
+    }
+
+    for path in [
+        r"proyecto\relativo",
+        r"C:proyecto",
+        r"\raiz-sin-unidad",
+        r"\\example.invalid\share",
+        r"\\?\UNC\example.invalid\share",
+        r"\\?\C:\proyecto",
+        r"\\.\pipe\example",
+        r"C:\proyecto\..\otro",
+        r"C:\proyecto\archivo:flujo",
+        r"C:\proyecto\NUL.txt",
+        r"C:\proyecto\COM¹.txt",
+    ] {
+        assert!(
+            validate_local_folder_target(Path::new(path)).is_err(),
+            "{path}"
+        );
+    }
 }

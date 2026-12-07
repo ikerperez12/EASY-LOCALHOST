@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use easy_core::{
     immutable_system_allowlist, load_embedded_ai_signatures, load_embedded_background_apps,
     parse_ai_signatures_toml, parse_background_apps_toml, AiSignaturesConfig, AuditConfig,
-    BackgroundAppsConfig, EasyError, EasyResult, ImmutableSystemAllowlist, RefreshMode, RuleLoader,
-    UiMode,
+    BackgroundAppsConfig, DesktopSecuritySettings, EasyError, EasyResult, ImmutableSystemAllowlist,
+    RefreshMode, RuleLoader, UiMode,
 };
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -148,6 +148,8 @@ pub struct AppSettings {
     pub log_retention_days: usize,
     #[serde(default)]
     pub level2_uac_enabled: bool,
+    #[serde(default)]
+    pub security: DesktopSecuritySettings,
 }
 
 fn default_true() -> bool {
@@ -168,6 +170,7 @@ impl Default for AppSettings {
             audit: AuditConfig::default(),
             log_retention_days: DEFAULT_LOG_RETENTION_DAYS,
             level2_uac_enabled: false,
+            security: DesktopSecuritySettings::default(),
         }
     }
 }
@@ -415,7 +418,10 @@ pub fn init_logging(
             reason: err.to_string(),
         })?;
 
-    let (non_blocking, guard) = tracing_appender::non_blocking(appender);
+    // The rolling diagnostic queue is separate from the structured audit log.
+    let (non_blocking, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
+        .buffered_lines_limit(4096)
+        .finish(appender);
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
     let file_layer = tracing_subscriber::fmt::layer()

@@ -19,12 +19,55 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiPresentationState, sink: &UiCommand
         .show(ui, |ui| {
             render_window_and_tray_settings(ui, state, sink);
             ui.add_space(8.0);
+            render_security_settings(ui, state, sink);
+            ui.add_space(8.0);
             render_hook_compatibility_matrix(ui, state);
             ui.add_space(8.0);
             render_hook_installer_and_diff(ui, state, sink);
             ui.add_space(8.0);
             render_rules_and_audit_section(ui, state, sink);
         });
+}
+
+fn render_security_settings(
+    ui: &mut egui::Ui,
+    state: &mut UiPresentationState,
+    sink: &UiCommandSink,
+) {
+    card_frame(true, false).show(ui, |ui| {
+        ui.label(RichText::new("Seguridad").color(TEXT).strong().size(13.0));
+        ui.checkbox(
+            &mut state.desktop_security.probe_localhost,
+            "Comprobar servicios de localhost",
+        )
+        .on_hover_text("Al desactivarlo, solo se enumeran los puertos TCP sin conectar con ellos.");
+        ui.checkbox(
+            &mut state.desktop_security.query_docker,
+            "Consultar el Docker local",
+        )
+        .on_hover_text("Permite consultar el canal local de Docker para identificar contenedores.");
+        ui.checkbox(
+            &mut state.desktop_security.open_project_folders,
+            "Abrir carpetas de proyectos",
+        )
+        .on_hover_text("Admite carpetas en unidades locales sin enlaces ni redirecciones.");
+        ui.checkbox(
+            &mut state.desktop_security.allow_process_actions,
+            "Permitir cierres y ajustes de RAM",
+        )
+        .on_hover_text(
+            "Al desactivarlo, todavía puedes inspeccionar los procesos y ver lo que se cerraría.",
+        );
+        if ui
+            .add(styled_button("Guardar seguridad", ButtonVariant::Primary))
+            .clicked()
+        {
+            state.dispatch_extended(
+                sink,
+                ExtendedUiAction::UpdateDesktopSecurity(state.desktop_security),
+            );
+        }
+    });
 }
 
 fn render_window_and_tray_settings(

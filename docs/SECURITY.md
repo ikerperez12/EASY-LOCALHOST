@@ -28,6 +28,14 @@
 3. **Algoritmo seguro en 6 pasos (`TerminateProcess` no es recursivo):** Revalidación de `ProcessIdentity`, `WM_CLOSE` solo en *top-level* `HWND`, `CTRL_BREAK_EVENT` solo en hijos lanzados con `CREATE_NEW_PROCESS_GROUP`, **prohibido** `AttachConsole`/`FreeConsole` en el proceso GUI, espera acotada (`1.5–3.0 s`), terminación individual + segunda pasada anti-respawn y verificación de códigos Win32 con log de auditoría.
 4. **Job Objects (`wrap`):** Verifica el retorno Win32 de cada API (`CreateJobObjectW`, `SetInformationJobObject`, `CreateProcessW(CREATE_SUSPENDED)`, `AssignProcessToJobObject`, `ResumeThread`) y mantiene el escáner pasivo como respaldo ante escapes COM/Shell.
 
+### 2.3 Controles de seguridad del escritorio
+
+En **Ajustes → Seguridad** pueden desactivarse las sondas activas de localhost, las consultas a Docker local, la apertura de carpetas de proyectos y los cierres o ajustes de RAM desde la GUI. Las preferencias se guardan en la configuración local. Desactivar las sondas mantiene la enumeración de puertos y muestra los servicios como escuchando sin clasificar su respuesta HTTP. Las preferencias de sondeo y Docker se aplican al siguiente escaneo. Una operación que ya empezó puede terminar bajo la configuración con la que se inició. La CLI conserva sus propios controles y confirmaciones.
+
+Al abrir una carpeta, Windows debe reconocer una unidad local con letra. La app comprueba los componentes antes de resolver el destino y rechaza rutas relativas, UNC, de dispositivos, unidades de red, nombres reservados, flujos alternativos y puntos de redirección. Si se selecciona un archivo, abre su carpeta. Explorer se obtiene del directorio de Windows y Chrome de las carpetas conocidas del sistema. Ambos reciben argumentos separados, con un directorio de trabajo asociado al ejecutable. El control de rutas se aplica a la apertura desde la GUI. La detección de proyectos realiza sus propias lecturas de metadatos y Windows aplica sus políticas a las acciones delegadas al navegador o a Explorer.
+
+La normalización para Explorer reutiliza [`dunce` 1.0.5](https://gitlab.com/kornelski/dunce) bajo CC0-1.0. `Cargo.lock` fija la versión, `deny.toml` concede la excepción solo a ese paquete y `NOTICE` registra su procedencia. La detección de unidades y puntos de redirección usa las APIs de Windows. [Formatos de rutas Win32](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) y [Tipos de unidades](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew).
+
 ---
 
 ## 3. Privacidad, Minimización de Datos y Logs Locales

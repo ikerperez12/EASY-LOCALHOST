@@ -1009,6 +1009,27 @@ pub struct SystemSnapshot {
     pub scan_elapsed_ms: u64,
 }
 
+/// Consent settings for optional desktop I/O and shell actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopSecuritySettings {
+    pub probe_localhost: bool,
+    pub query_docker: bool,
+    pub open_project_folders: bool,
+    pub allow_process_actions: bool,
+}
+
+impl Default for DesktopSecuritySettings {
+    fn default() -> Self {
+        Self {
+            probe_localhost: true,
+            query_docker: true,
+            open_project_folders: true,
+            allow_process_actions: true,
+        }
+    }
+}
+
 /// Commands dispatched from UI or CLI controllers into the core orchestration layer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]

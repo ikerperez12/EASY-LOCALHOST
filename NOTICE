@@ -30,6 +30,8 @@ Clean-Room & License Compliance Notice (Section 9.2)
    EasyLocalhost-sbom.cdx.json for exact resolved versions and transitive crates):
      - chrono (MIT OR Apache-2.0)
      - clap (MIT OR Apache-2.0)
+     - dunce (CC0-1.0 OR MIT-0 OR Apache-2.0, used under CC0-1.0)
+       https://gitlab.com/kornelski/dunce
      - serde / serde_json (MIT OR Apache-2.0)
      - thiserror (MIT OR Apache-2.0)
      - toml (MIT OR Apache-2.0)

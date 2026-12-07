@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap};
-use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -43,31 +42,35 @@ pub struct WindowsShellLauncher;
 impl ShellLauncher for WindowsShellLauncher {
     fn open_loopback_url(&self, url: &str) -> AppResult<()> {
         let validated = validate_loopback_url_string(url)?;
-        let install_roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
-            .into_iter()
-            .filter_map(std::env::var_os)
-            .map(PathBuf::from);
-        let browser = find_chrome(install_roots).unwrap_or_else(|| PathBuf::from("explorer.exe"));
+        let browser = match find_chrome(easy_windows::shell::chrome_install_roots()) {
+            Some(browser) => browser,
+            None => easy_windows::shell::system_explorer().map_err(EasyError::from)?,
+        };
         spawn_desktop_target(&browser, &validated)
     }
 
     fn open_local_directory(&self, dir: &Path) -> AppResult<()> {
         let validated = validate_local_folder_target(dir)?;
-        let arg = validated.to_string_lossy().into_owned();
-        spawn_desktop_target(Path::new("explorer.exe"), &arg)
+        let explorer = easy_windows::shell::system_explorer().map_err(EasyError::from)?;
+        spawn_desktop_target(&explorer, &validated)
     }
 }
 
 pub(crate) fn find_chrome(install_roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     install_roots
         .into_iter()
-        .filter(|root| root.is_absolute())
         .map(|root| root.join(r"Google\Chrome\Application\chrome.exe"))
-        .find(|candidate| candidate.is_file())
+        .find_map(|candidate| easy_windows::shell::local_shell_executable(&candidate).ok())
 }
 
-fn spawn_desktop_target(program: &Path, target: &str) -> AppResult<()> {
+fn spawn_desktop_target(program: &Path, target: impl AsRef<std::ffi::OsStr>) -> AppResult<()> {
+    let directory = program
+        .parent()
+        .ok_or_else(|| AppError::InvalidActionInput {
+            reason: "El programa de Windows debe tener una ruta absoluta.".to_string(),
+        })?;
     Command::new(program)
+        .current_dir(directory)
         .arg(target)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -75,7 +78,7 @@ fn spawn_desktop_target(program: &Path, target: &str) -> AppResult<()> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|source| AppError::Io {
-            context: format!("launching '{}' for '{target}'", program.display()),
+            context: "launching a validated desktop program".to_string(),
             path: None,
             source,
         })?;
@@ -119,18 +122,18 @@ pub fn validate_loopback_url_string(url: &str) -> AppResult<String> {
     let trimmed = url.trim();
     let Some(port_part) = trimmed.strip_prefix("http://localhost:") else {
         return Err(AppError::InvalidActionInput {
-            reason: format!("rejected non-loopback browser URL '{trimmed}'"),
+            reason: "La dirección del navegador debe ser HTTP localhost.".to_string(),
         });
     };
     if port_part.is_empty() || !port_part.bytes().all(|b| b.is_ascii_digit()) {
         return Err(AppError::InvalidActionInput {
-            reason: format!("rejected malformed loopback port in URL '{trimmed}'"),
+            reason: "El puerto de localhost debe ser numérico.".to_string(),
         });
     }
     let port: u16 = port_part
         .parse()
         .map_err(|_| AppError::InvalidActionInput {
-            reason: format!("loopback port out of range in URL '{trimmed}'"),
+            reason: "El puerto de localhost supera el rango válido.".to_string(),
         })?;
     if port == 0 {
         return Err(AppError::InvalidActionInput {
@@ -140,66 +143,11 @@ pub fn validate_loopback_url_string(url: &str) -> AppResult<String> {
     Ok(format!("http://localhost:{port}"))
 }
 
-/// Validates that `path` resolves to an existing local directory (or an existing file's parent).
+/// Validates the target before handing it to Explorer.
 pub fn validate_local_folder_target(path: &Path) -> AppResult<PathBuf> {
-    if path.as_os_str().is_empty() {
-        return Err(AppError::InvalidActionInput {
-            reason: "folder path is empty".to_string(),
-        });
-    }
-
-    let raw = path.to_string_lossy();
-    if raw.contains("://") || raw.starts_with(r"\\.\") || raw.chars().any(|c| c.is_control()) {
-        return Err(AppError::InvalidActionInput {
-            reason: format!("rejected unsafe path '{raw}'"),
-        });
-    }
-
-    let target_dir = if path.is_dir() {
-        path.to_path_buf()
-    } else if path.is_file() {
-        let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
-            return Err(AppError::InvalidActionInput {
-                reason: format!("file '{}' has no parent directory", path.display()),
-            });
-        };
-        if !parent.is_dir() {
-            return Err(AppError::InvalidActionInput {
-                reason: format!("parent '{}' is not a directory", parent.display()),
-            });
-        }
-        parent.to_path_buf()
-    } else {
-        return Err(AppError::InvalidActionInput {
-            reason: format!("path '{}' does not exist", path.display()),
-        });
-    };
-
-    let canonical = fs::canonicalize(&target_dir).map_err(|source| AppError::Io {
-        context: format!("canonicalizing folder '{}'", target_dir.display()),
-        path: Some(target_dir.clone()),
-        source,
-    })?;
-    if !canonical.is_dir() {
-        return Err(AppError::InvalidActionInput {
-            reason: format!(
-                "canonical path '{}' is not a directory",
-                canonical.display()
-            ),
-        });
-    }
-    Ok(strip_windows_verbatim_prefix(&canonical))
-}
-
-fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(unc_tail) = text.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{unc_tail}"))
-    } else if let Some(local_tail) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(local_tail)
-    } else {
-        path.to_path_buf()
-    }
+    easy_windows::shell::local_project_folder(path).map_err(|error| AppError::InvalidActionInput {
+        reason: error.to_string(),
+    })
 }
 
 /// Core command and extended-action executor bridging `easy-ui` to Windows and domain services.
@@ -320,7 +268,17 @@ impl AppActionExecutor {
                 Ok(CommandOutcome::default())
             }
             UiCommand::OpenProjectFolder { path } => {
-                match self.shell.open_local_directory(&path) {
+                let result = self
+                    .lock_state()
+                    .map(|state| state.settings.security.open_project_folders)
+                    .and_then(|enabled| {
+                        require_enabled(
+                            enabled,
+                            "La apertura de carpetas está desactivada en Ajustes.",
+                        )
+                    })
+                    .and_then(|()| self.shell.open_local_directory(&path));
+                match result {
                     Ok(()) => {
                         self.ui_events
                             .send_status(format!("Carpeta abierta: {}", path.display()), false);
@@ -445,7 +403,16 @@ impl AppActionExecutor {
                 );
                 Ok(false)
             }
+            ExtendedUiAction::UpdateDesktopSecurity(settings) => {
+                self.update_settings(|s| s.security = settings)?;
+                self.ui_events
+                    .send(UiUpdateEvent::DesktopSecurityLoaded(settings));
+                self.ui_events
+                    .send_status("Preferencias de seguridad guardadas.".to_string(), false);
+                Ok(true)
+            }
             ExtendedUiAction::RunLevel2SystemCachePurge => {
+                self.require_process_actions()?;
                 let msg = self.handle_level2_uac_purge()?;
                 self.ui_events.send_status(msg, false);
                 self.push_recent_audit_entries(50);
@@ -462,9 +429,11 @@ impl AppActionExecutor {
         F: FnOnce(&mut crate::config::AppSettings),
     {
         let mut guard = self.lock_state()?;
-        mutate(&mut guard.settings);
-        let path = guard.paths.config_path.clone();
-        guard.settings.save(&path)
+        let mut settings = guard.settings.clone();
+        mutate(&mut settings);
+        settings.save(&guard.paths.config_path)?;
+        guard.settings = settings;
+        Ok(())
     }
 
     fn handle_preview_close(&self, identity: ProcessIdentity) -> AppResult<(ClosePlan, String)> {
@@ -511,6 +480,7 @@ impl AppActionExecutor {
     }
 
     fn handle_close_process_tree(&self, plan: ClosePlan) -> AppResult<String> {
+        self.require_process_actions()?;
         let (allowlist, audit_logger, live_processes, ports) = {
             let guard = self.lock_state()?;
             (
@@ -613,6 +583,7 @@ impl AppActionExecutor {
         &self,
         plan: easy_core::PostSessionCleanupPlan,
     ) -> AppResult<easy_core::PostSessionCleanupReport> {
+        self.require_process_actions()?;
         let (allowlist, audit_logger, ports, live_processes, sessions) = {
             let guard = self.lock_state()?;
             (
@@ -640,6 +611,7 @@ impl AppActionExecutor {
     }
 
     fn handle_smart_trim(&self, targets: &[ProcessIdentity]) -> AppResult<String> {
+        self.require_process_actions()?;
         if targets.is_empty() {
             return Err(AppError::InvalidActionInput {
                 reason: "no Smart Trim target identities provided".to_string(),
@@ -982,10 +954,27 @@ impl AppActionExecutor {
         })
     }
 
+    fn require_process_actions(&self) -> AppResult<()> {
+        require_enabled(
+            self.lock_state()?.settings.security.allow_process_actions,
+            "Los cierres y ajustes de RAM están desactivados en Ajustes.",
+        )
+    }
+
     fn report_error(&self, context: &str, err: &AppError) {
         let msg = format_user_action_error(context, err);
         warn!(error = %err, context, "action execution failed");
         self.ui_events.send_status(msg, true);
+    }
+}
+
+fn require_enabled(enabled: bool, message: &str) -> AppResult<()> {
+    if enabled {
+        Ok(())
+    } else {
+        Err(AppError::InvalidActionInput {
+            reason: message.to_string(),
+        })
     }
 }
 

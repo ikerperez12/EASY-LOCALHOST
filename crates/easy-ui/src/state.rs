@@ -8,11 +8,11 @@ use easy_core::{
     merge_group_visibility_state, sanitize_command_line, summarize_port_chips, AiSession,
     AppHealthStatus, AppState, AuditConfig, AuditEntry, BackgroundAppLevel,
     CleanupBackgroundAppsBlock, CleanupOrphansBlock, CleanupOutcome, CleanupTrimBlock, ClosePlan,
-    ClosePreviewItem, GracefulCloseMethod, HealthStatus, HookCompatibility, HttpProbeMethod,
-    HttpResponseKind, ListenerOrigin, MemoryCleanupLevel, OrphanCandidate, OrphanState, PortInfo,
-    PortStatus, PostSessionCleanupPlan, PostSessionCleanupReport, ProcessIdentity, ProcessNode,
-    SessionId, SessionLifecycleState, SessionSource, SessionTool, SystemMemoryMetrics,
-    SystemSnapshot, UiCommand, UiMode,
+    ClosePreviewItem, DesktopSecuritySettings, GracefulCloseMethod, HealthStatus,
+    HookCompatibility, HttpProbeMethod, HttpResponseKind, ListenerOrigin, MemoryCleanupLevel,
+    OrphanCandidate, OrphanState, PortInfo, PortStatus, PostSessionCleanupPlan,
+    PostSessionCleanupReport, ProcessIdentity, ProcessNode, SessionId, SessionLifecycleState,
+    SessionSource, SessionTool, SystemMemoryMetrics, SystemSnapshot, UiCommand, UiMode,
 };
 use egui::Color32;
 use tokio::sync::{mpsc, watch};
@@ -100,6 +100,7 @@ pub enum ExtendedUiAction {
         max_entries: usize,
     },
     UpdateAuditConfig(AuditConfig),
+    UpdateDesktopSecurity(DesktopSecuritySettings),
     RunLevel2SystemCachePurge,
     WindowVisibilityChanged {
         visible: bool,
@@ -136,6 +137,7 @@ pub enum UiUpdateEvent {
     HookDiffPreviewReady(HookDiffPreview),
     HookVerifyReady(HookVerifyReport),
     AuditEntriesLoaded(Vec<AuditEntry>),
+    DesktopSecurityLoaded(DesktopSecuritySettings),
     StatusMessage {
         message: String,
         is_error: bool,
@@ -236,7 +238,7 @@ pub fn port_health_badge(health: HealthStatus, fallback_status: PortStatus) -> B
                 bg: ACCENT_DEEP,
             },
             PortStatus::Listening => BadgeStyle {
-                label: "TCP No-HTTP",
+                label: "Escuchando",
                 fg: WARNING,
                 bg: WARNING_DEEP,
             },
@@ -531,6 +533,10 @@ impl PortRowViewModel {
             "TCP Open"
         } else if matches!(port.health, HealthStatus::NoResponseTimeout) {
             "TCP Timeout"
+        } else if port.status == PortStatus::Listening
+            && port.probe.app_status == AppHealthStatus::Unknown
+        {
+            "TCP sin sonda"
         } else {
             "TCP Refused/Unprobed"
         };
@@ -559,7 +565,7 @@ impl PortRowViewModel {
             AppHealthStatus::Unreachable => "No responde",
             AppHealthStatus::Unknown => match port.status {
                 PortStatus::Active => "Saludable",
-                PortStatus::Listening => "Servicio TCP no-HTTP",
+                PortStatus::Listening => "Escucha detectada sin sonda",
                 PortStatus::Zombie => "No responde",
                 PortStatus::Unknown => "Sin verificar",
             },
@@ -1265,6 +1271,7 @@ pub struct UiPresentationState {
     pub active_view: ActiveView,
     pub layout_mode: WindowLayoutMode,
     pub window_visible: bool,
+    pub desktop_security: DesktopSecuritySettings,
     pub hide_to_tray_on_close: bool,
     pub allow_exit_now: bool,
 
@@ -1337,6 +1344,7 @@ impl UiPresentationState {
             active_view: ActiveView::Localhost,
             layout_mode: WindowLayoutMode::CompactFloating,
             window_visible: true,
+            desktop_security: DesktopSecuritySettings::default(),
             hide_to_tray_on_close: true,
             allow_exit_now: false,
             localhost_filter: String::new(),
@@ -1443,6 +1451,7 @@ impl UiPresentationState {
             UiUpdateEvent::AuditEntriesLoaded(entries) => {
                 self.audit_entries = entries.into_iter().map(|e| e.sanitized()).collect();
             }
+            UiUpdateEvent::DesktopSecurityLoaded(settings) => self.desktop_security = settings,
             UiUpdateEvent::StatusMessage { message, is_error } => {
                 self.status_message = message;
                 self.status_is_error = is_error;

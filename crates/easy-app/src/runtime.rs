@@ -269,10 +269,22 @@ impl LiveSnapshotSampler {
         // Stage 1 + 2 (synchronous Win32 / Docker pipe / project disk markers) in `spawn_blocking`.
         let providers = self.providers.clone();
         let pipeline = Arc::clone(&self.pipeline);
+        let state = Arc::clone(&self.state);
         let stage12 = tokio::task::spawn_blocking(move || {
+            let security = state
+                .lock()
+                .map_err(|_| EasyError::Platform {
+                    operation: "sample_security_settings".to_string(),
+                    message: "shared engine state mutex poisoned".to_string(),
+                })?
+                .settings
+                .security;
             let processes = providers.process.list_processes()?;
             let cached_processes = Arc::new(processes);
-            let docker_ref = providers.docker.as_deref();
+            let docker_ref = providers
+                .docker
+                .as_deref()
+                .filter(|_| security.query_docker);
             let mut ports = pipeline
                 .scanner()
                 .scan_with_process_snapshot(
@@ -292,7 +304,12 @@ impl LiveSnapshotSampler {
             }
 
             let system_memory = providers.memory.system_memory_metrics()?;
-            Ok::<_, EasyError>((cached_processes, ports, system_memory))
+            Ok::<_, EasyError>((
+                cached_processes,
+                ports,
+                system_memory,
+                security.probe_localhost,
+            ))
         })
         .await
         .map_err(|err| {
@@ -302,10 +319,10 @@ impl LiveSnapshotSampler {
             })
         })??;
 
-        let (cached_processes, mut ports, system_memory) = stage12;
+        let (cached_processes, mut ports, system_memory, probe_localhost) = stage12;
 
         // Stage 3 (async loopback 3-layer TCP/HTTP/App probing) respecting `CancellationToken`.
-        if !cancel.is_cancelled() {
+        if probe_localhost && !cancel.is_cancelled() {
             self.pipeline
                 .health_checker()
                 .check_ports_health(&mut ports, cancel)
@@ -555,6 +572,7 @@ impl AppRuntime {
     ) -> AppResult<Self> {
         let engine_state = SharedEngineState::initialize(paths)?;
         let initial_refresh_mode = engine_state.settings.refresh_mode;
+        let initial_security = engine_state.settings.security;
         let initial_hooks = engine_state
             .hook_installer
             .inspect_hook_matrix(Some(&engine_state.registry));
@@ -572,6 +590,7 @@ impl AppRuntime {
         let (ui_sink, mut ui_cmd_rx, mut ui_ext_rx) = UiCommandSink::channel_pair();
         let (updates_tx, updates_rx) = mpsc::unbounded_channel();
         let ui_events = UiEventSender::new(updates_tx);
+        ui_events.send(UiUpdateEvent::DesktopSecurityLoaded(initial_security));
 
         if !initial_audit.is_empty() {
             let tail_start = initial_audit.len().saturating_sub(50);
@@ -789,5 +808,153 @@ impl Drop for AppRuntime {
         if let Some(rt) = self.runtime.take() {
             rt.shutdown_timeout(Duration::from_millis(500));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+
+    use easy_core::{
+        DesktopSecuritySettings, DockerPortMapping, PortHealthProbe, Protocol, RawListeningSocket,
+        SocketAddressKind,
+    };
+
+    use super::*;
+
+    struct FixtureSocket(u16);
+
+    impl NetworkProvider for FixtureSocket {
+        fn list_listening_sockets(&self) -> EasyResult<Vec<RawListeningSocket>> {
+            Ok(vec![RawListeningSocket {
+                protocol: Protocol::Tcp,
+                local_ip: "127.0.0.1".to_string(),
+                port: self.0,
+                pid: std::process::id(),
+                address_kind: SocketAddressKind::LoopbackV4,
+            }])
+        }
+
+        fn probe_localhost_health(&self, _: u16, _: u64) -> EasyResult<PortHealthProbe> {
+            panic!("the passive scan must not probe")
+        }
+    }
+
+    struct RecordingDesktop(AtomicBool);
+
+    impl DockerClient for RecordingDesktop {
+        fn is_available(&self) -> bool {
+            self.0.store(true, Ordering::Relaxed);
+            false
+        }
+
+        fn list_port_mappings(&self) -> EasyResult<Vec<DockerPortMapping>> {
+            unreachable!("unavailable Docker client")
+        }
+    }
+
+    impl ShellLauncher for RecordingDesktop {
+        fn open_loopback_url(&self, _: &str) -> AppResult<()> {
+            self.0.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn open_local_directory(&self, _: &Path) -> AppResult<()> {
+            self.0.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn desktop_policy_keeps_dry_inspection_and_blocks_disabled_io_and_actions() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(fixture.path())
+            .with_user_home_override(Some(fixture.path().join("home")));
+        std::fs::write(
+            &paths.config_path,
+            r#"{"version":1,"refresh_mode":"manual"}"#,
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let docker = Arc::new(RecordingDesktop(AtomicBool::new(false)));
+        let launcher = Arc::new(RecordingDesktop(AtomicBool::new(false)));
+        let mut providers = BackendProviders::windows();
+        providers.network = Arc::new(FixtureSocket(port));
+        providers.docker = Some(docker.clone());
+
+        let security = DesktopSecuritySettings {
+            probe_localhost: false,
+            query_docker: false,
+            open_project_folders: false,
+            allow_process_actions: false,
+        };
+        let legacy = AppSettings::load_or_default(&paths.config_path);
+        assert_eq!(legacy.security, DesktopSecuritySettings::default());
+        AppSettings { security, ..legacy }
+            .save(&paths.config_path)
+            .unwrap();
+
+        let mut app = AppRuntime::start_with_providers(
+            paths.clone(),
+            providers,
+            launcher.clone(),
+            Arc::new(WindowsElevationExecutor),
+            SamplingConfig::default(),
+        )
+        .unwrap();
+        let snapshot = app.wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT).unwrap();
+        assert!(snapshot.ports.iter().any(|entry| entry.port == port));
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(!docker.0.load(Ordering::Relaxed));
+
+        app.ui_sink
+            .send_command(UiCommand::OpenProjectFolder {
+                path: fixture.path().to_path_buf(),
+            })
+            .unwrap();
+        app.ui_sink
+            .send_command(UiCommand::RunSmartTrim { targets: vec![] })
+            .unwrap();
+        let deadline = Instant::now() + DEFAULT_SMOKE_TIMEOUT;
+        let mut blocked_folder = false;
+        let mut blocked_process = false;
+        let updates = app.updates_rx.as_mut().unwrap();
+        while !(blocked_folder && blocked_process) && Instant::now() < deadline {
+            if let Ok(UiUpdateEvent::StatusMessage {
+                message,
+                is_error: true,
+            }) = updates.try_recv()
+            {
+                blocked_folder |= message.contains("apertura de carpetas está desactivada");
+                blocked_process |= message.contains("cierres y ajustes de RAM están desactivados");
+            } else {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert!(blocked_folder && blocked_process);
+        assert!(!launcher.0.load(Ordering::Relaxed));
+
+        let saved = DesktopSecuritySettings {
+            open_project_folders: true,
+            ..security
+        };
+        app.ui_sink
+            .send_extended(ExtendedUiAction::UpdateDesktopSecurity(saved))
+            .unwrap();
+        let refreshed = app.wait_for_next_snapshot(DEFAULT_SMOKE_TIMEOUT).unwrap();
+        assert!(refreshed.ports.iter().any(|entry| entry.port == port));
+        assert_eq!(
+            AppSettings::load_or_default(&paths.config_path).security,
+            saved
+        );
+        let _ = app.shutdown();
     }
 }

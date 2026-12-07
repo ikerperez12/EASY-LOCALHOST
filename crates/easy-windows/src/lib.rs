@@ -15,6 +15,7 @@ pub mod jobs;
 pub mod memory;
 pub mod networking;
 pub mod processes;
+pub mod shell;
 
 pub use docker::{WindowsDockerClient, DEFAULT_DOCKER_PIPE, DEFAULT_DOCKER_TIMEOUT_MS};
 pub use elevation::{

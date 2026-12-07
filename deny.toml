@@ -27,7 +27,7 @@ allow = [
     "Unlicense",
     "Zlib",
 ]
-exceptions = []
+exceptions = [{ crate = "dunce@1.0.5", allow = ["CC0-1.0"] }]
 
 [bans]
 multiple-versions = "warn"
