@@ -96,11 +96,21 @@ def workload(http, tcp, silent, churn_workers):
             thread.join()
 
 
-def scans(env, trials):
+def trial_order(commands, trial):
+    versions = list(commands)
+    offset = trial % len(versions)
+    return versions[offset:] + versions[:offset]
+
+
+def scans(env, trials, compare_rust_dir):
     commands = {
         "v3": [sys.executable, "-c", PYTHON_SCAN],
         "v4": [RELEASE / "easy-localhost.exe", "projects", "scan", "--json"],
     }
+    if compare_rust_dir:
+        commands["previous_rust"] = [
+            compare_rust_dir / "easy-localhost.exe", "projects", "scan", "--json"
+        ]
     scenarios = {
         "ambient": (0, 0, 0, 0),
         "8_listeners": (6, 2, 0, 0),
@@ -113,8 +123,7 @@ def scans(env, trials):
         rows = {version: [] for version in commands}
         with workload(*loads) as counters:
             for trial in range(trials):
-                order = commands if trial % 2 == 0 else reversed(commands)
-                for version in order:
+                for version in trial_order(commands, trial):
                     started = time.perf_counter()
                     output = subprocess.run(
                         commands[version],
@@ -193,15 +202,16 @@ def gui_sample(command, env):
                 child.wait(timeout=10)
 
 
-def desktop(env, trials):
+def desktop(env, trials, compare_rust_dir):
     commands = {
         "v3": [sys.executable, ROOT / "src" / "main.py"],
         "v4": [RELEASE / "EasyLocalhost.exe"],
     }
+    if compare_rust_dir:
+        commands["previous_rust"] = [compare_rust_dir / "EasyLocalhost.exe"]
     samples = {version: [] for version in commands}
     for trial in range(trials):
-        order = commands if trial % 2 == 0 else reversed(commands)
-        for version in order:
+        for version in trial_order(commands, trial):
             samples[version].append(gui_sample(commands[version], env))
     names = ("visible_ms", "uss_mib", "private_mib", "rss_mib", "cpu_one_core_percent")
     return {
@@ -214,9 +224,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scan-trials", type=int, default=12)
     parser.add_argument("--gui-trials", type=int, default=3)
+    parser.add_argument("--compare-rust-dir", type=Path, help="directory with an earlier release build")
     args = parser.parse_args()
     if args.scan_trials < 0 or args.gui_trials < 0 or not (args.scan_trials or args.gui_trials):
         parser.error("trial counts must be non-negative and at least one must be positive")
+    compare_rust_dir = args.compare_rust_dir
+    if compare_rust_dir:
+        compare_rust_dir = compare_rust_dir.resolve()
+        binaries = ("EasyLocalhost.exe", "easy-localhost.exe")
+        if not all((compare_rust_dir / name).is_file() for name in binaries):
+            parser.error("--compare-rust-dir must contain both Windows release executables")
 
     with tempfile.TemporaryDirectory(prefix="easy-localhost-bench-") as data_dir:
         env = os.environ | {
@@ -226,9 +243,9 @@ def main():
         }
         results = {}
         if args.scan_trials:
-            results["scans"] = scans(env, args.scan_trials)
+            results["scans"] = scans(env, args.scan_trials, compare_rust_dir)
         if args.gui_trials:
-            results["desktop"] = desktop(env, args.gui_trials)
+            results["desktop"] = desktop(env, args.gui_trials, compare_rust_dir)
         print(json.dumps(results, indent=2))
 
 

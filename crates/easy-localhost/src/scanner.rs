@@ -130,7 +130,22 @@ impl LocalhostScanner {
         let raw_sockets = network
             .list_listening_sockets()
             .map_err(LocalhostError::SocketScan)?;
-        self.correlate_sockets(&raw_sockets, processes, docker)
+        self.correlate_sockets(&raw_sockets, processes, None, docker)
+    }
+
+    /// Scans with a process snapshot already collected for the current refresh.
+    /// Listeners missing from the snapshot still use the live process provider.
+    pub fn scan_with_process_snapshot(
+        &self,
+        processes: &dyn ProcessProvider,
+        snapshot: &[RawProcessInfo],
+        network: &dyn NetworkProvider,
+        docker: Option<&dyn DockerClient>,
+    ) -> LocalhostResult<Vec<PortInfo>> {
+        let raw_sockets = network
+            .list_listening_sockets()
+            .map_err(LocalhostError::SocketScan)?;
+        self.correlate_sockets(&raw_sockets, processes, Some(snapshot), docker)
     }
 
     /// Lenient parity scan returning an empty list if global socket enumeration hits `AccessDenied`.
@@ -148,13 +163,14 @@ impl LocalhostScanner {
             }
             Err(err) => return Err(LocalhostError::SocketScan(err)),
         };
-        self.correlate_sockets(&raw_sockets, processes, docker)
+        self.correlate_sockets(&raw_sockets, processes, None, docker)
     }
 
     fn correlate_sockets(
         &self,
         raw_sockets: &[RawListeningSocket],
         processes: &dyn ProcessProvider,
+        snapshot: Option<&[RawProcessInfo]>,
         docker: Option<&dyn DockerClient>,
     ) -> LocalhostResult<Vec<PortInfo>> {
         let deduped = deduplicate_localhost_sockets(raw_sockets);
@@ -162,11 +178,18 @@ impl LocalhostScanner {
             return Ok(Vec::new());
         }
 
-        let proc_list = processes
-            .list_processes()
-            .map_err(LocalhostError::ProcessScan)?;
-        let proc_by_pid: HashMap<u32, RawProcessInfo> = proc_list
-            .into_iter()
+        let owned_processes;
+        let proc_list = match snapshot {
+            Some(snapshot) => snapshot,
+            None => {
+                owned_processes = processes
+                    .list_processes()
+                    .map_err(LocalhostError::ProcessScan)?;
+                &owned_processes
+            }
+        };
+        let proc_by_pid: HashMap<u32, &RawProcessInfo> = proc_list
+            .iter()
             .map(|proc_info| (proc_info.identity.pid, proc_info))
             .collect();
 
@@ -242,12 +265,12 @@ fn build_port_info(
     port: u16,
     pid: u32,
     address_kind: SocketAddressKind,
-    proc_by_pid: &HashMap<u32, RawProcessInfo>,
+    proc_by_pid: &HashMap<u32, &RawProcessInfo>,
     processes: &dyn ProcessProvider,
     docker_mappings: &[DockerPortMapping],
 ) -> Option<PortInfo> {
     let owned_proc;
-    let raw_proc = match proc_by_pid.get(&pid) {
+    let raw_proc = match proc_by_pid.get(&pid).copied() {
         Some(found) => found,
         None => {
             let Ok(unverified) = ProcessIdentity::unverified_pid(pid) else {
@@ -797,7 +820,7 @@ mod tests {
         );
         // 304 exited in race (Ok(None))
 
-        let processes = MockProcesses {
+        let mut processes = MockProcesses {
             processes: vec![p1, p2],
             fallback_get,
         };
@@ -850,6 +873,14 @@ mod tests {
         assert_eq!(ports[2].process_name, "[Access Denied]");
         assert_eq!(ports[2].status, PortStatus::Unknown);
         assert!(ports[2].peb_read_degraded);
+
+        let snapshot = std::mem::take(&mut processes.processes);
+        assert_eq!(
+            scanner
+                .scan_with_process_snapshot(&processes, &snapshot, &network, None)
+                .unwrap(),
+            ports
+        );
     }
 
     #[test]

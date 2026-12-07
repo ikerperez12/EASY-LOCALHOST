@@ -10,9 +10,9 @@ use easy_core::{
 };
 use easy_localhost::LocalhostPipeline;
 use easy_monitor::{
-    build_baseline_snapshot, BackgroundAppManager, BoxFuture, MetricsCollector, MetricsHistory,
-    MonitorError, MonitorResult, SamplingConfig, SamplingCoordinator, SamplingCoordinatorHandle,
-    SnapshotSampler, WindowVisibility, DEFAULT_METRICS_HISTORY_CAPACITY,
+    build_baseline_snapshot, BackgroundAppManager, BoxFuture, MetricsHistory, MonitorError,
+    MonitorResult, SamplingConfig, SamplingCoordinator, SamplingCoordinatorHandle, SnapshotSampler,
+    WindowVisibility,
 };
 use easy_sessions::{
     AiFingerprintEngine, HookInstaller, ManagedSessionLauncher, OrphanReaper, ReaperConfig,
@@ -116,10 +116,9 @@ pub(crate) struct SharedEngineState {
     pub registry: SessionRegistry,
     pub hook_installer: HookInstaller,
     pub background_manager: BackgroundAppManager,
-    pub metrics_collector: MetricsCollector,
     pub audit_logger: AuditLogger,
     pub latest_ports: Vec<PortInfo>,
-    pub latest_processes: Vec<RawProcessInfo>,
+    pub latest_processes: Arc<Vec<RawProcessInfo>>,
     pub latest_sessions: Vec<AiSession>,
 }
 
@@ -152,7 +151,6 @@ impl SharedEngineState {
             bundle.background_apps,
             &paths.background_overrides_path,
         )?;
-        let metrics_collector = MetricsCollector::new(DEFAULT_METRICS_HISTORY_CAPACITY);
 
         info!(
             rules = %rule_sources,
@@ -171,10 +169,9 @@ impl SharedEngineState {
             registry,
             hook_installer,
             background_manager,
-            metrics_collector,
             audit_logger,
             latest_ports: Vec::new(),
-            latest_processes: Vec::new(),
+            latest_processes: Arc::default(),
             latest_sessions: Vec::new(),
         })
     }
@@ -275,15 +272,15 @@ impl LiveSnapshotSampler {
         let stage12 = tokio::task::spawn_blocking(move || {
             let processes = providers.process.list_processes()?;
             let cached_processes = Arc::new(processes);
-            let cycle_provider = SingleCycleProcessSnapshot::new(
-                Arc::clone(&cached_processes),
-                Arc::clone(&providers.process),
-            );
-
             let docker_ref = providers.docker.as_deref();
             let mut ports = pipeline
                 .scanner()
-                .scan(&cycle_provider, &*providers.network, docker_ref)
+                .scan_with_process_snapshot(
+                    &*providers.process,
+                    &cached_processes,
+                    &*providers.network,
+                    docker_ref,
+                )
                 .map_err(|e| EasyError::Platform {
                     operation: "localhost_scan".to_string(),
                     message: e.to_string(),
@@ -419,20 +416,13 @@ fn reconcile_snapshot_state(
     let background_apps = state
         .background_manager
         .classify_processes(&cached_processes);
-    state.metrics_collector.record_system_metrics(system_memory);
-    state.metrics_collector.attribute_categories(
-        &cached_processes,
-        &orphans,
-        &ports,
-        &background_apps,
-    );
     let hooks = state
         .hook_installer
         .inspect_hook_matrix(Some(&state.registry));
     let sessions: Vec<AiSession> = state.registry.sessions().cloned().collect();
 
     state.latest_ports = ports.clone();
-    state.latest_processes = (*cached_processes).clone();
+    state.latest_processes = cached_processes;
     state.latest_sessions = sessions.clone();
 
     let elapsed_ms = providers.clock.monotonic_ms().saturating_sub(started_ms);
@@ -455,6 +445,12 @@ fn sync_session_associated_ports(
     processes: &[RawProcessInfo],
     clock: &dyn Clock,
 ) {
+    let active_sessions = registry.active_sessions();
+    if active_sessions.is_empty() {
+        return;
+    }
+    let active_sessions: Vec<AiSession> = active_sessions.into_iter().cloned().collect();
+
     let mut parent_by_pid: HashMap<u32, (Option<u32>, u64)> =
         HashMap::with_capacity(processes.len());
     for proc_info in processes {
@@ -464,7 +460,6 @@ fn sync_session_associated_ports(
         );
     }
 
-    let active_sessions: Vec<AiSession> = registry.active_sessions().into_iter().cloned().collect();
     let now = clock.now_utc();
     let mut changed = false;
 

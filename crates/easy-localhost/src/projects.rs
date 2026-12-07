@@ -930,16 +930,16 @@ fn inspect_directory(dir: &Path, depth: usize) -> DirInspection {
         let mut found_sln: Option<PathBuf> = None;
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
             let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
                 continue;
             };
-            if ext.eq_ignore_ascii_case("csproj") && found_csproj.is_none() {
+            if found_csproj.is_none() && ext.eq_ignore_ascii_case("csproj") && path.is_file() {
                 found_csproj = Some(path);
-            } else if ext.eq_ignore_ascii_case("sln") && found_sln.is_none() {
+            } else if found_sln.is_none() && ext.eq_ignore_ascii_case("sln") && path.is_file() {
                 found_sln = Some(path);
+            }
+            if found_csproj.is_some() && found_sln.is_some() {
+                break;
             }
         }
         if let Some(csproj_path) = found_csproj {
