@@ -209,3 +209,24 @@ For the sustained Windows validation, [the soak runner](../scripts/soak-localhos
 $env:PYTHONDONTWRITEBYTECODE = '1'
 python scripts/soak-localhost.py --exe dist/local-preview-ready/EasyLocalhost.exe --output dist/qa/soak-4h.csv
 ```
+
+## Installed preview with shared-process protection and native hooks
+
+The 2026-12-08 paired run used the installed Rust build at `c17dbb2`, the earlier Rust build at `2f0ea0b`, and Python v3.0.4. The installed desktop SHA-256 was `bbfae21629e0fe4544501827aa4d7048af325bb7b5c58a00ac495ee8220c52f3`. The workspace release binary used for the desktop measurements had the same hash. Time to first render used the instrumented build from the same source, as described above.
+
+The host had 47 to 48 ambient listeners. Each scan workload used five fresh processes per build in rotating order. The 50-listener churn workload completed 15,261 fixture cycles and detected 97 to 102 total listeners across the variants. Desktop figures use three launches per build, the memory sample at eight seconds, and a 14-second CPU window.
+
+| Metric | Python v3.0.4 p50 / p95 | Rust `2f0ea0b` p50 / p95 | Installed Rust p50 / p95 |
+|---|---:|---:|---:|
+| Scan with 50 listeners and churn (ms) | 759.2 / 793.6 | 527.0 / 544.6 | 542.0 / 570.2 |
+| Same scan with process startup (ms) | 1,016.7 / 1,054.0 | 546.5 / 576.6 | 608.3 / 638.7 |
+| Window visible (ms) | 655.1 / 1,162.1 | 326.5 / 1,525.9 | 341.7 / 992.4 |
+| First rendered scan (ms) | 3,116.8 / 3,254.8 | — | 612.5 / 861.3 |
+| USS (MiB) | 40.81 / 41.17 | 54.44 / 55.19 | 43.13 / 45.50 |
+| Private Bytes (MiB) | 44.82 / 45.20 | 86.46 / 88.30 | 75.95 / 77.61 |
+| RSS (MiB) | 63.72 / 63.91 | 89.52 / 90.82 | 78.75 / 81.15 |
+| CPU during Auto refresh (% of one logical core) | 4.2 / 9.0 | 1.3 / 1.5 | 0.4 / 0.6 |
+
+Compared with Python, the installed Rust preview reduced median scan time by 28.6% and time to first rendered scan by 80.3%. Median RSS was 10.77 MiB lower than on the preceding Rust build and 15.03 MiB higher than on Python. Median USS and Private Bytes were 2.31 MiB and 31.13 MiB higher than on Python. All three memory counters still exceed the Python baseline, and M4 parity remains open.
+
+The four-hour test uses the installed executable with 50 loopback fixtures, samples once per minute, and keeps the test window unpinned in an isolated profile. Its results are pending.

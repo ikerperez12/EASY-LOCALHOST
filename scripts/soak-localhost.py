@@ -119,6 +119,9 @@ def summarize(rows, warmup):
         "final_median": {key: statistics.median(row[key] for row in last) for key in keys},
         "peak": {key: max(row[key] for row in steady) for key in keys},
         "max_window_response_ms": max(row["window_response_ms"] for row in steady),
+        "max_sample_gap_s": round(max(
+            right["elapsed_s"] - left["elapsed_s"] for left, right in zip(rows, rows[1:])
+        ), 3),
     }
 
 
@@ -148,9 +151,15 @@ def main():
         writer.writeheader()
         with tempfile.TemporaryDirectory(prefix="easy-localhost-soak-") as data:
             env = os.environ | {"LOCALAPPDATA": data}
+            config = Path(data) / "EasyLocalhost" / "config.json"
+            config.parent.mkdir()
+            config.write_text(json.dumps({"version": 1, "always_on_top": False}), encoding="utf-8")
+            startup = subprocess.STARTUPINFO()
+            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
             with workload(http, tcp, 0, 0), subprocess.Popen(
                 [binary], cwd=binary.parent, env=env, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup,
             ) as child:
                 try:
                     print(f"Monitoring PID {child.pid} with {args.listeners} fixture listeners", flush=True)
