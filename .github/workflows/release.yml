@@ -5,12 +5,104 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      track:
+        description: "Release build track (rust for v4.x, python for legacy v3.x, or both)"
+        required: true
+        default: "rust"
+        type: choice
+        options:
+          - rust
+          - python
+          - both
   push:
     tags:
       - "v*"
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build:
+  # Roadmap alignment: v4.0.x builds core Rust localhost parity, v4.1.0 validates
+  # AI sessions/orphans, and v4.2.0 adds RAM / Post-Session Reset release artifacts.
+  build-rust:
+    name: Build Rust Release (v4.x)
+    if: >
+      (github.event_name == 'workflow_dispatch' && (inputs.track == 'rust' || inputs.track == 'both')) ||
+      startsWith(github.ref, 'refs/tags/v4.')
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain with rustfmt and clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Verify formatting and clippy
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Set up Python for v3.0.4 parity tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python baseline dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run workspace tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: cargo test --workspace --locked
+
+      - name: Verify license and advisory compliance
+        run: cargo deny check
+
+      - name: Build release binaries, SHA256SUMS.txt, and CycloneDX SBOM
+        shell: pwsh
+        run: ./scripts/generate-release-artifacts.ps1 -OutDir dist -Locked
+
+      - name: Upload Rust release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyLocalhost-windows-rust
+          path: |
+            dist/EasyLocalhost.exe
+            dist/easy-localhost.exe
+            dist/SHA256SUMS.txt
+            dist/EasyLocalhost-sbom.cdx.json
+            dist/LICENSE
+            dist/NOTICE
+
+      - name: Publish Rust release assets
+        if: startsWith(github.ref, 'refs/tags/v4.')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/EasyLocalhost.exe
+            dist/easy-localhost.exe
+            dist/SHA256SUMS.txt
+            dist/EasyLocalhost-sbom.cdx.json
+            dist/LICENSE
+            dist/NOTICE
+
+  build-python-legacy:
+    name: Build Python Legacy Release (v3.x)
+    if: >
+      (github.event_name == 'workflow_dispatch' && (inputs.track == 'python' || inputs.track == 'both')) ||
+      startsWith(github.ref, 'refs/tags/v3.')
     runs-on: windows-latest
 
     steps:
@@ -46,13 +138,13 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EasyLocalhost-windows
+          name: EasyLocalhost-windows-python-legacy
           path: |
             dist/EasyLocalhost.exe
             dist/EasyLocalhost.exe.sha256
 
-      - name: Publish release asset
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish Python legacy release asset
+        if: startsWith(github.ref, 'refs/tags/v3.')
         uses: softprops/action-gh-release@v2
         with:
           files: |

@@ -1,0 +1,32 @@
+[package]
+name = "easy-monitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Unified monitor orchestration combining localhost discovery, sessions, and memory cleanup."
+
+[dependencies]
+chrono.workspace = true
+easy-core.workspace = true
+easy-localhost.workspace = true
+easy-sessions.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
+tracing.workspace = true
+
+[dev-dependencies]
+criterion = "0.8"
+easy-ui.workspace = true
+easy-windows.workspace = true
+insta = { version = "1", features = ["json"] }
+tempfile.workspace = true
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "test-util"] }
+
+[[bench]]
+name = "localhost_bench"
+harness = false

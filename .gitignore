@@ -30,6 +30,11 @@ desktop.ini
 *.exe
 !EasyLocalhost.spec
 
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
 # Misc
 *.log
 local/

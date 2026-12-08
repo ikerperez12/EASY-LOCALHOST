@@ -1,0 +1,178 @@
+# Declarative AI Coding Agent & Runtime Signatures (Schema v1)
+#
+# Binding invariant:
+# Generic runtime/shell executable names (node.exe, python.exe, cmd.exe,
+# powershell.exe, pwsh.exe, uv.exe, bun.exe, deno.exe) MUST NEVER classify a
+# process as an AI tool on their own. `requires_combined_signals = true`
+# enforces corroboration via non-generic path, command-line args, env markers,
+# ancestors, CWD, or tracked session/Job ownership.
+
+version = 1
+
+[[signature]]
+id = "claude-code"
+display_name = "Claude Code"
+category = "ai_agent"
+executables = ["claude.exe", "claude", "node.exe", "node"]
+strong_path_patterns = ["\\.claude\\", "\\claude-code\\", "@anthropic-ai\\claude-code"]
+cmdline_any = ["@anthropic-ai/claude-code", "claude-code", "claude\\cli.js", "claude/cli.js", "--claude-code"]
+env_markers = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"]
+ancestor_patterns = ["claude.exe", "code.exe", "cursor.exe"]
+child_patterns = ["mcp", "node.exe", "python.exe", "pwsh.exe", "powershell.exe"]
+requires_combined_signals = true
+grace_period_secs = 120
+confidence_weight = 0.95
+
+[[signature]]
+id = "codex-cli"
+display_name = "Codex CLI"
+category = "ai_agent"
+executables = ["codex.exe", "codex", "node.exe", "node"]
+strong_path_patterns = ["\\.codex\\", "\\openai-codex\\", "@openai\\codex"]
+cmdline_any = ["@openai/codex", "codex-cli", "codex.js", "codex exec", "codex app-server"]
+env_markers = ["CODEX_HOME", "CODEX_SANDBOX", "CODEX_THREAD_ID"]
+ancestor_patterns = ["codex.exe", "code.exe", "cursor.exe"]
+child_patterns = ["pwsh.exe", "powershell.exe", "cmd.exe", "mcp"]
+requires_combined_signals = true
+grace_period_secs = 120
+confidence_weight = 0.95
+
+[[signature]]
+id = "orca"
+display_name = "Orca Agent"
+category = "ai_agent"
+executables = ["orca.exe", "orca", "node.exe", "python.exe"]
+strong_path_patterns = ["\\.orca\\", "\\orca-agent\\"]
+cmdline_any = ["orca-agent", "orca-cli", "orca-mcp", "orca-worker"]
+env_markers = ["ORCA_SESSION_ID", "ORCA_HOME", "ORCA_WORKSPACE"]
+ancestor_patterns = ["orca.exe"]
+child_patterns = ["mcp", "python.exe", "node.exe"]
+requires_combined_signals = true
+grace_period_secs = 120
+confidence_weight = 0.90
+
+[[signature]]
+id = "antigravity"
+display_name = "Antigravity"
+category = "ai_ide"
+executables = ["antigravity.exe", "language_server_windows_x64.exe", "node.exe"]
+strong_path_patterns = ["\\.gemini\\antigravity\\", "\\antigravity\\"]
+cmdline_any = ["antigravity", ".gemini\\antigravity", ".gemini/antigravity", "antigravity-server"]
+env_markers = ["ANTIGRAVITY_AGENT", "ANTIGRAVITY_CLI_ALIAS", "ANTIGRAVITY_SESSION"]
+ancestor_patterns = ["antigravity.exe", "language_server_windows_x64.exe"]
+child_patterns = ["language_server_windows_x64.exe", "mcp", "pwsh.exe", "node.exe"]
+requires_combined_signals = true
+grace_period_secs = 120
+confidence_weight = 0.95
+
+[[signature]]
+id = "vscode-cursor"
+display_name = "VS Code / Cursor"
+category = "ai_ide"
+executables = ["code.exe", "cursor.exe", "cursor-tunnel.exe", "code-tunnel.exe", "node.exe"]
+strong_path_patterns = ["\\microsoft vs code\\", "\\programs\\cursor\\", "\\.vscode\\", "\\.cursor\\"]
+cmdline_any = ["--type=extensionHost", "cursor-server", "vscode-server", "claude-vscode", "--ms-enable-electron-run-as-node"]
+env_markers = ["VSCODE_IPC_HOOK", "VSCODE_GIT_IPC_HANDLE", "CURSOR_TRACE_ID"]
+ancestor_patterns = ["code.exe", "cursor.exe"]
+child_patterns = ["node.exe", "rg.exe", "typescript-language-server", "rust-analyzer.exe"]
+requires_combined_signals = true
+grace_period_secs = 120
+confidence_weight = 0.85
+
+[[signature]]
+id = "mcp-server"
+display_name = "MCP Server"
+category = "mcp"
+executables = ["node.exe", "npx.cmd", "uvx.exe", "python.exe", "uv.exe", "deno.exe"]
+strong_path_patterns = ["\\modelcontextprotocol\\", "\\mcp-servers\\"]
+cmdline_any = ["modelcontextprotocol", "@modelcontextprotocol/", "mcp-server", "fastmcp", "--transport stdio", "rmcp"]
+env_markers = ["MCP_SERVER_NAME", "MCP_TRANSPORT"]
+ancestor_patterns = ["claude.exe", "codex.exe", "antigravity.exe", "cursor.exe", "code.exe"]
+child_patterns = ["python.exe", "node.exe", "chrome.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.90
+
+[[signature]]
+id = "lsp-server"
+display_name = "LSP Language Server"
+category = "lsp"
+executables = ["rust-analyzer.exe", "typescript-language-server.exe", "pyright-langserver.exe", "clangd.exe", "gopls.exe", "node.exe"]
+strong_path_patterns = ["\\rust-analyzer", "\\typescript-language-server\\", "\\pyright\\"]
+cmdline_any = ["--stdio", "language-server", "langserver", "rust-analyzer", "pyright", "vtsls"]
+env_markers = ["LSP_CLIENT", "RUST_ANALYZER_LOG"]
+ancestor_patterns = ["code.exe", "cursor.exe", "antigravity.exe", "language_server_windows_x64.exe"]
+child_patterns = ["cargo.exe", "rustc.exe", "node.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.85
+
+[[signature]]
+id = "node-runtime"
+display_name = "Node.js Dev Runtime"
+category = "dev_runtime"
+executables = ["node.exe", "npx.cmd", "npm.cmd", "pnpm.exe", "yarn.cmd"]
+strong_path_patterns = ["\\node_modules\\"]
+cmdline_any = ["npm run", "pnpm dev", "next dev", "tsx watch", "nodemon", "--watch"]
+env_markers = ["npm_lifecycle_event", "INIT_CWD", "PNPM_PACKAGE_NAME"]
+ancestor_patterns = ["claude.exe", "codex.exe", "code.exe", "cursor.exe", "pwsh.exe"]
+child_patterns = ["esbuild.exe", "node.exe", "vite"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.65
+
+[[signature]]
+id = "bun-runtime"
+display_name = "Bun Dev Runtime"
+category = "dev_runtime"
+executables = ["bun.exe", "bunx.exe"]
+strong_path_patterns = ["\\.bun\\"]
+cmdline_any = ["bun run", "bun dev", "bun --watch", "bun --hot"]
+env_markers = ["BUN_INSTALL", "BUN_ENV"]
+ancestor_patterns = ["claude.exe", "codex.exe", "code.exe", "cursor.exe", "pwsh.exe"]
+child_patterns = ["bun.exe", "esbuild.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.70
+
+[[signature]]
+id = "python-runtime"
+display_name = "Python Dev Runtime"
+category = "dev_runtime"
+executables = ["python.exe", "pythonw.exe", "uv.exe", "uvicorn.exe"]
+strong_path_patterns = ["\\.venv\\", "\\venv\\", "\\.uv\\"]
+cmdline_any = ["uvicorn", "fastapi", "flask run", "manage.py runserver", "pytest", "-m http.server"]
+env_markers = ["VIRTUAL_ENV", "UV_CACHE_DIR", "PYTHONPATH"]
+ancestor_patterns = ["claude.exe", "codex.exe", "code.exe", "cursor.exe", "pwsh.exe"]
+child_patterns = ["python.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.65
+
+[[signature]]
+id = "cargo-runtime"
+display_name = "Cargo / Rust Toolchain"
+category = "dev_runtime"
+executables = ["cargo.exe", "rustc.exe", "rust-lld.exe", "cargo-watch.exe"]
+strong_path_patterns = ["\\.cargo\\bin\\", "\\.rustup\\toolchains\\"]
+cmdline_any = ["cargo watch", "cargo run", "cargo test", "cargo check", "trunk serve"]
+env_markers = ["CARGO_MANIFEST_DIR", "CARGO_HOME", "RUSTC"]
+ancestor_patterns = ["claude.exe", "codex.exe", "code.exe", "cursor.exe", "pwsh.exe"]
+child_patterns = ["rustc.exe", "link.exe", "rust-lld.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.65
+
+[[signature]]
+id = "vite-esbuild"
+display_name = "Vite / esbuild Bundler"
+category = "bundler"
+executables = ["esbuild.exe", "vite.exe", "node.exe"]
+strong_path_patterns = ["\\node_modules\\esbuild\\", "\\node_modules\\vite\\"]
+cmdline_any = ["vite", "esbuild", "--service=", "turbo", "webpack-dev-server"]
+env_markers = ["VITE_USER_NODE_ENV", "ESBUILD_BINARY_PATH"]
+ancestor_patterns = ["node.exe", "bun.exe", "pnpm.exe"]
+child_patterns = ["esbuild.exe"]
+requires_combined_signals = true
+grace_period_secs = 90
+confidence_weight = 0.75
