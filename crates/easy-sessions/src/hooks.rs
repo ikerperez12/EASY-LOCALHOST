@@ -1153,8 +1153,16 @@ fn render_claude_settings_json(
             message: "`hooks` field in Claude settings.json must be an object".to_string(),
         })?;
 
-    let start_cmd = format!("{hook_binary} hook start --tool claude");
-    let stop_cmd = format!("{hook_binary} hook stop --tool claude");
+    let shell_binary = if hook_binary == "easy-localhost" {
+        hook_binary.to_string()
+    } else {
+        format!(
+            "'{}'",
+            hook_binary.replace('\\', "/").replace('\'', "'\"'\"'")
+        )
+    };
+    let start_cmd = format!("{shell_binary} hook start --tool claude");
+    let stop_cmd = format!("{shell_binary} hook stop --tool claude");
 
     let start_added = ensure_claude_hook_event(hooks_obj, "SessionStart", &start_cmd, target_path)?;
     let stop_added = ensure_claude_hook_event(hooks_obj, "SessionEnd", &stop_cmd, target_path)?;
@@ -1188,28 +1196,34 @@ fn ensure_claude_hook_event(
             message: format!("`hooks.{event_name}` must be an array"),
         })?;
 
-    let already_exists = list.iter().any(|entry| {
-        entry
-            .get("hooks")
-            .and_then(|h| h.as_array())
-            .is_some_and(|arr| {
-                arr.iter().any(|item| {
-                    item.get("command")
-                        .and_then(|c| c.as_str())
-                        .is_some_and(|cmd| cmd.contains(command))
-                })
-            })
-    });
-
-    if already_exists {
-        return Ok(false);
+    for handler in list
+        .iter_mut()
+        .filter_map(|entry| {
+            entry
+                .get_mut("hooks")
+                .and_then(serde_json::Value::as_array_mut)
+        })
+        .flatten()
+    {
+        if handler.get("command").and_then(serde_json::Value::as_str) == Some(command) {
+            return Ok(false);
+        }
+        if handler
+            .get("statusMessage")
+            .and_then(serde_json::Value::as_str)
+            == Some(HOOK_STATUS_MESSAGE)
+        {
+            handler["command"] = serde_json::Value::String(command.into());
+            return Ok(true);
+        }
     }
 
     list.push(serde_json::json!({
         "hooks": [
             {
                 "type": "command",
-                "command": command
+                "command": command,
+                "statusMessage": HOOK_STATUS_MESSAGE
             }
         ]
     }));
@@ -1241,14 +1255,28 @@ fn render_codex_config_toml(
             message: "`[hooks]` in Codex config.toml must be a table".to_string(),
         })?;
 
-    let start_cmd = format!("{hook_binary} hook start --tool codex");
-    let stop_cmd = format!("{hook_binary} hook stop --tool codex");
+    if hook_binary.chars().any(char::is_control) {
+        return Err(SessionsError::ConfigParse {
+            path: target_path.to_path_buf(),
+            message: "Codex hook executable path contains control characters".into(),
+        });
+    }
+    let shell_binary = if hook_binary.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'/' | b'\\' | b'-' | b'_' | b'.')
+    }) {
+        hook_binary.to_string()
+    } else {
+        format!("& {}", powershell_literal(hook_binary))
+    };
+    let start_cmd = format!("{shell_binary} hook start --tool codex");
+    let stop_cmd = format!("{shell_binary} hook stop --tool codex");
 
-    let start_added =
-        ensure_toml_hook_array(hooks_table, "session_start", &start_cmd, target_path)?;
-    let stop_added = ensure_toml_hook_array(hooks_table, "session_end", &stop_cmd, target_path)?;
+    let start_added = ensure_toml_hook_array(hooks_table, "SessionStart", &start_cmd, target_path)?;
+    let stop_added = ensure_toml_hook_array(hooks_table, "SessionEnd", &stop_cmd, target_path)?;
+    let legacy_start_removed = remove_legacy_codex_hook(hooks_table, "session_start", "start");
+    let legacy_stop_removed = remove_legacy_codex_hook(hooks_table, "session_end", "stop");
 
-    if !start_added && !stop_added {
+    if !start_added && !stop_added && !legacy_start_removed && !legacy_stop_removed {
         return Ok((before.to_string(), true));
     }
 
@@ -1275,28 +1303,75 @@ fn ensure_toml_hook_array(
             message: format!("`hooks.{key}` in Codex config.toml must be an array"),
         })?;
 
-    let already_exists = arr.iter().any(|item| {
-        item.as_table()
-            .and_then(|t| t.get("command"))
-            .and_then(|c| c.as_str())
-            .is_some_and(|cmd| cmd.contains(command))
-    });
-
-    if already_exists {
-        return Ok(false);
+    for handler in arr
+        .iter_mut()
+        .filter_map(|group| group.get_mut("hooks").and_then(toml::Value::as_array_mut))
+        .flatten()
+        .filter_map(toml::Value::as_table_mut)
+        .filter(|handler| handler.get("type").and_then(toml::Value::as_str) == Some("command"))
+    {
+        if handler.get("commandWindows").and_then(toml::Value::as_str) == Some(command) {
+            return Ok(false);
+        }
+        if handler.get("statusMessage").and_then(toml::Value::as_str) == Some(HOOK_STATUS_MESSAGE) {
+            handler.insert("commandWindows".into(), command.into());
+            return Ok(true);
+        }
     }
 
-    let mut hook_item = toml::map::Map::new();
-    hook_item.insert(
-        "name".to_string(),
-        toml::Value::String("easy-localhost".to_string()),
-    );
-    hook_item.insert(
-        "command".to_string(),
-        toml::Value::String(command.to_string()),
-    );
-    arr.push(toml::Value::Table(hook_item));
+    let timeout = if key == "SessionEnd" { 3_i64 } else { 5_i64 };
+    let handler = toml::Table::from_iter([
+        ("type".into(), "command".into()),
+        ("command".into(), "true".into()),
+        ("commandWindows".into(), command.into()),
+        ("statusMessage".into(), HOOK_STATUS_MESSAGE.into()),
+        ("timeout".into(), timeout.into()),
+    ]);
+    let group = toml::Table::from_iter([(
+        "hooks".into(),
+        toml::Value::Array(vec![toml::Value::Table(handler)]),
+    )]);
+    arr.push(toml::Value::Table(group));
     Ok(true)
+}
+
+fn remove_legacy_codex_hook(
+    hooks_table: &mut toml::map::Map<String, toml::Value>,
+    key: &str,
+    action: &str,
+) -> bool {
+    let Some(entries) = hooks_table.get_mut(key).and_then(toml::Value::as_array_mut) else {
+        return false;
+    };
+    let suffix = format!(" hook {action} --tool codex");
+    let before = entries.len();
+    entries.retain(|entry| {
+        entry.get("name").and_then(toml::Value::as_str) != Some("easy-localhost")
+            || !entry
+                .get("command")
+                .and_then(toml::Value::as_str)
+                .is_some_and(|command| command.ends_with(&suffix))
+    });
+    let changed = before != entries.len();
+    if changed && entries.is_empty() {
+        hooks_table.remove(key);
+    }
+    changed
+}
+
+const HOOK_STATUS_MESSAGE: &str = "Easy Localhost";
+
+fn powershell_literal(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('\'');
+    for ch in value.chars() {
+        if matches!(ch, '\'' | '‘' | '’' | '‚' | '‛') {
+            quoted.push(ch);
+        }
+        quoted.push(ch);
+    }
+    quoted.push('\'');
+    quoted
 }
 
 fn render_powershell_profile(
@@ -1312,10 +1387,11 @@ fn render_powershell_profile(
         return (before.to_string(), true);
     }
 
+    let shell_binary = powershell_literal(hook_binary);
     let block = format!(
         "{marker_start}\n\
-function Invoke-EasyLocalhostHookStart {{ param([string]$SessionId) & '{hook_binary}' hook start --tool '{slug}' --session-id $SessionId --pid $PID --cwd (Get-Location).Path }}\n\
-function Invoke-EasyLocalhostHookStop  {{ param([string]$SessionId) & '{hook_binary}' hook stop --tool '{slug}' --session-id $SessionId }}\n\
+function Invoke-EasyLocalhostHookStart {{ param([string]$SessionId) & {shell_binary} hook start --tool '{slug}' --session-id $SessionId --pid $PID --cwd (Get-Location).Path }}\n\
+function Invoke-EasyLocalhostHookStop  {{ param([string]$SessionId) & {shell_binary} hook stop --tool '{slug}' --session-id $SessionId }}\n\
 {marker_end}\n"
     );
 
@@ -1331,8 +1407,8 @@ fn content_contains_easy_hook(tool: &SessionTool, content: &str, hook_binary: &s
     let slug = tool_cli_slug(tool);
     match tool {
         SessionTool::ClaudeCode | SessionTool::CodexCli => {
-            content.contains(&format!("{hook_binary} hook start --tool {slug}"))
-                && content.contains(&format!("{hook_binary} hook stop --tool {slug}"))
+            render_updated_config(tool, Path::new(""), content, hook_binary)
+                .is_ok_and(|(_, already_installed)| already_installed)
         }
         SessionTool::Custom(_) => {
             content.contains(&format!("# >>> EASY-LOCALHOST HOOK START ({slug}) >>>"))

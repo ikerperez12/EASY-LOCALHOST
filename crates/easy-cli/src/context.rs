@@ -68,7 +68,12 @@ impl CliPaths {
 
     /// Builds a [`HookInstaller`] bound to `hook_backup_dir` and `user_home`.
     pub fn hook_installer(&self) -> HookInstaller {
-        let installer = HookInstaller::new(&self.hook_backup_dir);
+        let mut installer = HookInstaller::new(&self.hook_backup_dir);
+        if let Ok(exe) = env::current_exe() {
+            if exe.file_stem().and_then(|name| name.to_str()) == Some("easy-localhost") {
+                installer = installer.with_hook_binary(exe.to_string_lossy().into_owned());
+            }
+        }
         match &self.user_home {
             Some(home) => installer.with_user_home(home),
             None => installer,

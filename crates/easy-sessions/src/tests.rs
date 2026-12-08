@@ -423,8 +423,12 @@ fn hook_installer_provides_diff_backup_repo_guard_restore_and_verify() {
     let codex_preview = installer
         .preview_install(&SessionTool::CodexCli, Some(&codex_cfg))
         .unwrap();
-    assert!(codex_preview.unified_diff.contains("session_start"));
-    assert!(codex_preview.unified_diff.contains("session_end"));
+    assert!(codex_preview
+        .unified_diff
+        .contains("[[hooks.SessionStart.hooks]]"));
+    assert!(codex_preview
+        .unified_diff
+        .contains("[[hooks.SessionEnd.hooks]]"));
 
     let codex_install = installer
         .install(&SessionTool::CodexCli, Some(&codex_cfg), None, &clock)

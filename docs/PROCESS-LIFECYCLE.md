@@ -90,6 +90,19 @@ Para evitar que un subproceso escape antes de asignarse al Job, `easy-windows::j
 | **Antigravity** | **`wrap` + detección pasiva** | No se asumen hooks nativos mientras no existan hooks oficiales estables verificados. |
 | **Custom** | **`easy-localhost hook start/stop`** | Invocado explícitamente por el usuario desde sus propios scripts, shells o configuraciones de IDE. |
 
+#### Pruebas de Windows del 8 de diciembre de 2026
+
+| Herramienta instalada | Prueba | Resultado |
+|---|---|---|
+| Claude Code 2.1.337 | Turno completo en un perfil temporal con el instalador de hooks y un servidor local de prueba para Messages. Ruta de la CLI con espacios. | Los hooks de inicio y fin registraron el PID real con su tiempo de creación y la sesión quedó cerrada limpiamente. |
+| Codex CLI 0.174.0 | Turno completo en un `CODEX_HOME` temporal con un servidor local de prueba para Responses. Ruta de la CLI con espacios y confianza limitada a los hooks generados para la prueba. | Los eventos `SessionStart` y `SessionEnd` registraron el PID real con su tiempo de creación y la sesión quedó cerrada limpiamente. |
+| Orca 1.4.261 | CLI instalada con `--version` bajo `wrap`. | Job Object asignado y cierre limpio registrados. |
+| Antigravity IDE 2.5.5 | CLI instalada con `--version` bajo `wrap`. | Job Object asignado y cierre limpio registrados. |
+
+Las pruebas con servidor local ejercitan los hooks nativos de las herramientas instaladas sin utilizar una cuenta ni llamar a un modelo remoto. Para Orca y Antigravity IDE, se probó el arranque y cierre del ejecutable real. La atribución de descendientes y la ventana de gracia se cubren con los escenarios controlados de la [matriz automatizada](../crates/easy-monitor/tests/ai_tools_matrix.rs). La prueba de `--version` no abarca una sesión de IDE con subprocesos de trabajo.
+
+El instalador de Codex genera los eventos `SessionStart` y `SessionEnd` con sus handlers dentro de `config.toml`. Después de revisar el diff e instalar los hooks, revisa su confianza con `/hooks` en la herramienta. Ambos hooks registran metadatos locales y devuelven un objeto JSON vacío al recibir el evento nativo. [Hooks de Codex](https://learn.chatgpt.com/docs/hooks) · [Hooks de Claude Code](https://code.claude.com/docs/en/hooks)
+
 ```bash
 easy-localhost hook start --tool <claude|codex|custom> --session-id <id> --pid <pid> --cwd <path>
 easy-localhost hook stop  --tool <claude|codex|custom> --session-id <id>

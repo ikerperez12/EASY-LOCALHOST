@@ -272,7 +272,9 @@ pub fn run_hook_start_with_stdin(
             })?,
     };
 
-    let identity = resolve_fast_start_identity(env.processes, pid_arg)?;
+    let native =
+        parsed_stdin.is_some() && matches!(tool, SessionTool::ClaudeCode | SessionTool::CodexCli);
+    let identity = resolve_fast_start_identity(env.processes, pid_arg, native.then_some(&tool))?;
     let cwd = cwd_arg.or_else(|| parsed_stdin.and_then(|ev| ev.cwd));
 
     let mut registry = SessionRegistry::open(&env.paths.registry_path)?;
@@ -289,6 +291,9 @@ pub fn run_hook_start_with_stdin(
 
     if json {
         return CliExit::ok(to_json_pretty(&session, "serializing hook start session")?);
+    }
+    if native {
+        return CliExit::ok("{}");
     }
 
     CliExit::ok(format!(
@@ -334,6 +339,8 @@ pub fn run_hook_stop_with_stdin(
             })?,
     };
 
+    let native =
+        parsed_stdin.is_some() && matches!(tool, SessionTool::ClaudeCode | SessionTool::CodexCli);
     let unconfirmed = unconfirmed_flag
         || parsed_stdin
             .as_ref()
@@ -381,6 +388,9 @@ pub fn run_hook_stop_with_stdin(
     if json {
         return CliExit::ok(to_json_pretty(&outcome, "serializing hook stop outcome")?);
     }
+    if native {
+        return CliExit::ok("{}");
+    }
 
     CliExit::ok(format!(
         "hook stop ok: session={} state={:?} event_detected_at={}",
@@ -393,12 +403,47 @@ pub fn run_hook_stop_with_stdin(
 fn resolve_fast_start_identity(
     processes: &dyn ProcessProvider,
     pid_arg: Option<u32>,
+    native_tool: Option<&SessionTool>,
 ) -> CliResult<ProcessIdentity> {
     if let Some(pid) = pid_arg {
         return resolve_single_pid_fast(processes, pid);
     }
 
     let self_pid = std::process::id().max(1);
+    if let Some(tool) = native_tool {
+        let exe = if *tool == SessionTool::ClaudeCode {
+            "claude.exe"
+        } else {
+            "codex.exe"
+        };
+        let fallback = ProcessIdentity::unverified_pid(self_pid)?;
+        let Ok(Some(mut node)) = processes.get_process(fallback) else {
+            return Ok(fallback);
+        };
+        for _ in 0..6 {
+            let Some(parent) = node
+                .parent_pid
+                .filter(|&pid| pid != 0 && pid != node.identity.pid)
+            else {
+                break;
+            };
+            let parent = ProcessIdentity::unverified_pid(parent)?;
+            let Ok(Some(next)) = processes.get_process(parent) else {
+                break;
+            };
+            if !next.identity.is_verified()
+                || !node.identity.is_verified()
+                || next.identity.creation_time > node.identity.creation_time
+            {
+                break;
+            }
+            if next.name.eq_ignore_ascii_case(exe) {
+                return Ok(next.identity);
+            }
+            node = next;
+        }
+        return Ok(fallback);
+    }
     if let Ok(unverified_self) = ProcessIdentity::unverified_pid(self_pid) {
         if let Ok(Some(self_info)) = processes.get_process(unverified_self) {
             if let Some(ppid) = self_info.parent_pid.filter(|&p| p > 0) {

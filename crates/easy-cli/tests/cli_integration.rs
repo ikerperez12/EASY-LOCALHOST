@@ -155,6 +155,10 @@ fn binary_hook_start_stop_stdin_privacy_and_install_repo_guard() {
         "stderr: {}",
         String::from_utf8_lossy(&start.stderr)
     );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&start.stdout).unwrap(),
+        serde_json::json!({})
+    );
 
     let inspect = run_cli_isolated(
         tmp.path(),
