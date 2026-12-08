@@ -21,6 +21,8 @@ import psutil
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "target" / "release"
+# Wait for Windows to cancel pending graphics or I/O work after ending a trial.
+DESKTOP_EXIT_TIMEOUT_SECONDS = 45
 PYTHON_SCAN = """
 import json
 from controller import LocalhostController
@@ -233,7 +235,7 @@ def first_render_sample(command, env):
         finally:
             if child.poll() is None:
                 child.terminate()
-                child.wait(timeout=10)
+                child.wait(timeout=DESKTOP_EXIT_TIMEOUT_SECONDS)
             reader.join()
 
 
@@ -298,7 +300,7 @@ def gui_sample(command, env, settle_seconds, cpu_seconds):
         finally:
             if child.poll() is None:
                 child.terminate()
-                child.wait(timeout=10)
+                child.wait(timeout=DESKTOP_EXIT_TIMEOUT_SECONDS)
 
 
 def desktop(env, trials, compare_rust_dir, settle_seconds, cpu_seconds):

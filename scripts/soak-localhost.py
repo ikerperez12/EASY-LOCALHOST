@@ -167,7 +167,7 @@ def main():
                 finally:
                     if child.poll() is None:
                         child.terminate()
-                        child.wait(timeout=10)
+                        child.wait(timeout=45)
     summary = summarize(rows, warmup=min(600, duration / 4))
     summary.update({"exe_sha256": checksum, "fixture_listeners": args.listeners})
     summary_text = json.dumps(summary, indent=2)

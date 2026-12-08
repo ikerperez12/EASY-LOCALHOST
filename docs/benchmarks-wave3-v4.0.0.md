@@ -244,3 +244,22 @@ The `bbfae21629e0` executable ran with 50 loopback fixtures for 14,402.644 secon
 Private Bytes increased by 6.07 MiB between the initial and final samples. Across successive 30-minute windows after warmup, its median ranged from 88.40 to 91.36 MiB. The last window had a median of 91.19 MiB. The run exercises the visible window and continuous scan for four hours. Longer runs are needed to distinguish the observed memory drift from a long-term leak.
 
 The released Python 3.0.4 portable executable is 19.46 MiB (20,406,153 bytes). Its local copy matched the GitHub release asset SHA-256. The Rust `bbfae21629e0` portable executable is 9.28 MiB (9,728,512 bytes), a 52.3% reduction. [Python v3.0.4 release](https://github.com/ikerperez12/EASY-LOCALHOST/releases/tag/v3.0.4)
+
+### Installed compact preview
+
+The final paired run on 2026-12-08 used desktop build `e50d747` with SHA-256 `9aead91e0c07583df7a8d7ab01ca5a1d8863db5c23aa47a5bda697654190b6ac`. It repeated the same five scan trials and three desktop launches per version. The host had 51 ambient listeners. The churn workload completed 13,968 fixture cycles and detected 101 to 105 total ports across the variants.
+
+| Metric | Python v3.0.4 p50 / p95 | Rust `2f0ea0b` p50 / p95 | Installed compact preview p50 / p95 |
+|---|---:|---:|---:|
+| Scan with 50 listeners and churn (ms) | 803.5 / 805.5 | 512.0 / 518.8 | 515.0 / 531.2 |
+| Same scan with process startup (ms) | 1,004.2 / 1,008.1 | 529.6 / 537.5 | 540.1 / 547.4 |
+| Window visible (ms) | 600.5 / 614.2 | 359.3 / 360.4 | 344.2 / 520.2 |
+| First rendered scan (ms) | 3,205.8 / 3,232.3 | — | 619.3 / 826.7 |
+| USS (MiB) | 39.62 / 44.23 | 56.79 / 56.87 | 41.13 / 42.50 |
+| Private Bytes (MiB) | 43.16 / 48.03 | 89.65 / 90.16 | 73.04 / 73.25 |
+| RSS (MiB) | 62.20 / 66.79 | 92.48 / 92.55 | 76.87 / 78.27 |
+| CPU during Auto refresh (% of one logical core) | 5.5 / 6.3 | 0.9 / 1.0 | 0.9 / 1.1 |
+
+Compared with Python, the compact preview reached its first rendered scan 80.7% sooner, reduced median scan time by 35.9%, and used 83.6% less CPU in the measured Auto window. Median RSS fell 15.61 MiB from the earlier Rust build and exceeded the Python measurement by 14.67 MiB. The compact executable is 9.28 MiB (9,729,024 bytes).
+
+The four-hour repetition for this executable began at 20:46 CET. The successful run reported above used the previous desktop executable.
