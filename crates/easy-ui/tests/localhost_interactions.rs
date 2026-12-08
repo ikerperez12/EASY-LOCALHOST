@@ -127,6 +127,7 @@ fn narrow_group_keeps_port_chips_clear_of_folder_button() {
         snapshot.ports.push(port);
     }
     state.ingest_snapshot(Arc::new(snapshot), true);
+    state.app_state.last_scan_time = Some(chrono::Utc::now());
 
     let (sink, _, _) = UiCommandSink::channel_pair();
     let harness = Harness::builder()
@@ -137,6 +138,18 @@ fn narrow_group_keeps_port_chips_clear_of_folder_button() {
         .accesskit_node()
         .bounding_box()
         .unwrap();
+    let summary_text = harness.state().localhost_summary_text();
+    let summary = harness
+        .get_by_label(summary_text.as_str())
+        .accesskit_node()
+        .bounding_box()
+        .unwrap();
+    let expand = harness
+        .get_by_label("Expand")
+        .accesskit_node()
+        .bounding_box()
+        .unwrap();
+    assert!(summary.x1 <= expand.x0 || summary.y1 <= expand.y0);
     for chip in [":49766", ":49767", ":49768"] {
         let bounds = harness
             .get_by_label(chip)

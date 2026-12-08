@@ -70,28 +70,25 @@ fn render_summary_toolbar(
                         .strong()
                         .size(12.0),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let updated_label = state.app_state.last_scan_time.map_or_else(
-                        || "Waiting".to_string(),
-                        |ts| format!("Updated {}", ts.format("%H:%M:%S")),
-                    );
-                    ui.label(RichText::new(updated_label).color(TEXT_MUTED).size(10.5));
-
-                    if state.app_state.ui_mode == UiMode::Human {
-                        if ui
-                            .add(styled_button("Collapse", ButtonVariant::Ghost))
-                            .clicked()
-                        {
-                            state.collapse_all_groups(sink);
-                        }
-                        if ui
-                            .add(styled_button("Expand", ButtonVariant::Ghost))
-                            .clicked()
-                        {
-                            state.expand_all_groups(sink);
-                        }
+                if state.app_state.ui_mode == UiMode::Human {
+                    if ui
+                        .add(styled_button("Expand", ButtonVariant::Ghost))
+                        .clicked()
+                    {
+                        state.expand_all_groups(sink);
                     }
-                });
+                    if ui
+                        .add(styled_button("Collapse", ButtonVariant::Ghost))
+                        .clicked()
+                    {
+                        state.collapse_all_groups(sink);
+                    }
+                }
+                let updated_label = state.app_state.last_scan_time.map_or_else(
+                    || "Waiting".to_string(),
+                    |ts| format!("Updated {}", ts.format("%H:%M:%S")),
+                );
+                ui.label(RichText::new(updated_label).color(TEXT_MUTED).size(10.5));
             });
         });
 }
