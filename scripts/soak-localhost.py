@@ -11,8 +11,10 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -157,17 +159,28 @@ def main():
             startup = subprocess.STARTUPINFO()
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
-            with workload(http, tcp, 0, 0), subprocess.Popen(
-                [binary], cwd=binary.parent, env=env, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup,
-            ) as child:
-                try:
-                    print(f"Monitoring PID {child.pid} with {args.listeners} fixture listeners", flush=True)
-                    rows = monitor(child, duration, args.interval, writer, stream)
-                finally:
-                    if child.poll() is None:
-                        child.terminate()
-                        child.wait(timeout=45)
+            try:
+                with workload(http, tcp, 0, 0), subprocess.Popen(
+                    [binary], cwd=binary.parent, env=env, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup,
+                ) as child:
+                    try:
+                        print(f"Monitoring PID {child.pid} with {args.listeners} fixture listeners", flush=True)
+                        rows = monitor(child, duration, args.interval, writer, stream)
+                    finally:
+                        if child.poll() is None:
+                            child.terminate()
+                            child.wait(timeout=45)
+            except Exception:
+                logs = config.parent / "logs"
+                if logs.is_dir():
+                    diagnostics = output.with_suffix(".diagnostics")
+                    try:
+                        shutil.copytree(logs, diagnostics)
+                        print(f"Saved isolated desktop logs to {diagnostics}", file=sys.stderr)
+                    except OSError as error:
+                        print(f"Desktop logs could not be copied: {error}", file=sys.stderr)
+                raise
     summary = summarize(rows, warmup=min(600, duration / 4))
     summary.update({"exe_sha256": checksum, "fixture_listeners": args.listeners})
     summary_text = json.dumps(summary, indent=2)

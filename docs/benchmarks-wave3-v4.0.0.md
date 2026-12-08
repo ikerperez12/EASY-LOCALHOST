@@ -262,4 +262,8 @@ The final paired run on 2026-12-08 used desktop build `e50d747` with SHA-256 `9a
 
 Compared with Python, the compact preview reached its first rendered scan 80.7% sooner, reduced median scan time by 35.9%, and used 83.6% less CPU in the measured Auto window. Median RSS fell 15.61 MiB from the earlier Rust build and exceeded the Python measurement by 14.67 MiB. The compact executable is 9.28 MiB (9,729,024 bytes).
 
-The four-hour repetition for this executable began at 20:46 CET. The successful run reported above used the previous desktop executable.
+The first four-hour repetition for this executable began at 20:46 CET and ended early. It recorded 196 samples through 11,710.396 seconds, one 7,982 ms message-loop response, and an unexpected application exit with code 0. The cause of the exit remains undetermined. The successful four-hour run reported above used the previous desktop executable.
+
+A fresh run of the same installed executable started at 00:17 CET on 2026-12-09. The runner now preserves the isolated application logs on failure. A short fixture run verified that ending its own test process produces those logs and a nonzero runner status.
+
+An independent native check paused an isolated instance of the compact executable for 10 seconds and resumed it. The same process identity responded to the message-loop probe in 0.169 ms after resumption. This check covers an application pause. Full Windows suspend and reconnect validation remains open.
