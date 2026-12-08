@@ -33,3 +33,7 @@ tray-icon = { version = "0.28.0", default-features = false, features = ["muda-co
 muda = { version = "0.22.2", default-features = false, features = ["common-controls-v6"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1.53", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+egui_kittest = "0.38.0"
+kittest = "0.5.0"

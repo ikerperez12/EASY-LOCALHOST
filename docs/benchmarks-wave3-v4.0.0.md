@@ -179,3 +179,33 @@ The desktop sample used three fresh launches per version, with memory sampled ei
 | CPU during a 14-second Auto window (% of one logical core) | 4.0 / 6.5 | 0.8 / 0.9 | 0.9 / 1.0 |
 
 Median USS, Private Bytes, and RSS fell by 5.84, 6.28, and 5.90 MiB respectively compared with the previous Rust build. The current build rendered the first scan 83% sooner than Python and used less CPU in the 14-second window. Its median RSS still exceeded Python by 27.33 MiB. The memory difference and the remaining [parity checks](parity-checklist-v3.0.4.md) keep M4 open.
+
+## Installed desktop preview
+
+On 2026-12-08, the same Windows machine ran Python v3.0.4, the Rust package at `2f0ea0b`, and the desktop preview at `65718a4` in rotating order. The preview reuses the 128 px PNG frame from the existing ICO for the window, tray, and header. It also keeps the existing port view models when the incoming port records match. The binary installed for this run had SHA-256 `e6c3827612d6a7fc2f95a60137c5eda6ad309da21fc56ede00f9fc44d4fc5cdf`.
+
+```powershell
+cargo build --release --locked
+cargo build -p easy-app --release --locked --features benchmark-render --target-dir target/benchmark-render
+python scripts/benchmark-wave3.py --scan-trials 5 --gui-trials 3 --gui-settle-seconds 8 --gui-cpu-seconds 14 --render-trials 3 --compare-rust-dir path/to/2f0ea0b/release
+```
+
+| Metric | Python v3.0.4 p50 / p95 | Rust `2f0ea0b` p50 / p95 | Rust preview p50 / p95 |
+|---|---:|---:|---:|
+| Scan with 50 listeners and churn (ms) | 702.7 / 823.5 | 514.0 / 528.2 | 519.0 / 522.6 |
+| Same scan with process startup (ms) | 901.6 / 1028.7 | 527.7 / 542.9 | 533.0 / 538.5 |
+| Window visible (ms) | 512.7 / 875.3 | 304.5 / 533.0 | 285.7 / 498.1 |
+| First rendered scan (ms) | 2717.2 / 2729.0 | — | 569.4 / 779.7 |
+| USS (MiB) | 40.73 / 44.49 | 51.10 / 53.40 | 41.93 / 43.27 |
+| Private Bytes (MiB) | 45.10 / 49.13 | 85.04 / 87.25 | 73.68 / 75.37 |
+| RSS (MiB) | 63.20 / 66.95 | 89.08 / 90.78 | 77.32 / 82.65 |
+| CPU during Auto refresh (% of one logical core) | 3.1 / 4.5 | 0.4 / 0.4 | 0.4 / 0.4 |
+
+The churn workload used five fresh processes per build and completed 13,430 fixture cycles. The desktop runs used three starts per build. The preview cut median desktop RSS by 11.76 MiB from the previous Rust package. Its median USS is 1.20 MiB higher than Python and its RSS is 14.12 MiB higher. The preview rendered the first scan 79% sooner than Python. Timing still uses the rendering callbacks described above.
+
+For the sustained Windows validation, [the soak runner](../scripts/soak-localhost.py) starts the installed preview in an isolated profile, adds 50 loopback fixtures, and records memory, handles, and window response once per minute. Its final JSON includes the exact executable hash and the median change from the first five post-warmup samples to the last five. The short smoke on the earlier preview exercised the monitor before starting the four-hour run.
+
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python scripts/soak-localhost.py --exe dist/local-preview-ready/EasyLocalhost.exe --output dist/qa/soak-4h.csv
+```

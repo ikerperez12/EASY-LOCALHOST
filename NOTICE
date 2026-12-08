@@ -40,6 +40,7 @@ Clean-Room & License Compliance Notice (Section 9.2)
      - windows-sys / windows-targets (MIT OR Apache-2.0)
      - clipboard-win / error-code (BSL-1.0)
      - epaint_default_fonts (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0
+     - egui_kittest / kittest (MIT OR Apache-2.0, used by desktop tests)
 
    The following notices accompany the fonts embedded by epaint_default_fonts.
 
