@@ -654,6 +654,9 @@ pub struct PortGroupViewModel {
 
 /// Derives deterministic group path purely lexically (zero disk I/O on GUI thread).
 pub fn derive_group_path(port: &PortInfo) -> String {
+    if port.is_forwarded() {
+        return String::new();
+    }
     if !port.project_root.is_empty() {
         return port.project_root.clone();
     }

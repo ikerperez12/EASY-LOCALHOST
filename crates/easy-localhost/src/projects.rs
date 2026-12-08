@@ -5,7 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use easy_core::{
-    Clock, PortInfo, ProcessIdentity, ProjectConfidence, ProjectEvidence, ProjectMatch, SystemClock,
+    Clock, ListenerOrigin, PortInfo, ProcessIdentity, ProjectConfidence, ProjectEvidence,
+    ProjectMatch, SystemClock,
 };
 
 /// Case-insensitive path segments excluded for `command_args` and `exe_path` project resolution.
@@ -113,6 +114,22 @@ impl ProjectResolver {
 
     /// Resolves project ownership for a [`PortInfo`] using an injected monotonic [`Clock`].
     pub fn resolve_port(&self, port: &PortInfo, clock: &dyn Clock) -> ProjectMatch {
+        if port.is_forwarded() {
+            let project_name = match &port.origin {
+                ListenerOrigin::DockerContainer {
+                    container_name,
+                    compose_project,
+                } => compose_project.as_deref().or(container_name.as_deref()),
+                _ => None,
+            };
+            return ProjectMatch {
+                project_name: project_name.unwrap_or("Unknown").to_string(),
+                project_root: PathBuf::new(),
+                monorepo_package: None,
+                confidence: ProjectConfidence::None,
+                evidence: Vec::new(),
+            };
+        }
         self.resolve_process(
             port.identity,
             &port.cwd,

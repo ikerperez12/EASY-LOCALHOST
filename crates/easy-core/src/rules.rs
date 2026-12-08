@@ -76,6 +76,14 @@ pub const HARDCODED_SYSTEM_ALLOWLIST_PATHS: &[&str] = &[
     "c:\\programdata\\microsoft\\windows defender",
 ];
 
+/// Detects shared Windows listener owners whose lifetime is managed by Docker Desktop or WSL.
+pub fn is_shared_listener_process(name: &str) -> bool {
+    let name = name.trim();
+    ["com.docker.backend.exe", "wslrelay.exe", "wslrelay"]
+        .iter()
+        .any(|candidate| name.eq_ignore_ascii_case(candidate))
+}
+
 fn default_true() -> bool {
     true
 }
@@ -367,6 +375,15 @@ impl ImmutableSystemAllowlist {
         }
         if windows_session_id == Some(0) {
             return Some("Windows Session 0 process is protected".to_string());
+        }
+
+        if is_shared_listener_process(exe_name)
+            || exe_path
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                .is_some_and(is_shared_listener_process)
+        {
+            return Some("Proceso compartido de Docker Desktop o WSL2".to_string());
         }
 
         let normalized_exe = exe_name.trim().to_ascii_lowercase();
@@ -708,6 +725,12 @@ confidence_weight = 0.9
             .is_some());
         assert!(allowlist
             .is_protected(801, Some(1), "EasyLocalhost.exe", None)
+            .is_some());
+        assert!(allowlist
+            .is_protected(802, Some(1), "COM.DOCKER.BACKEND.EXE", None)
+            .is_some());
+        assert!(allowlist
+            .is_protected(803, Some(1), "relay", Some(Path::new("wslrelay.exe")))
             .is_some());
         assert!(allowlist
             .is_protected(9999, Some(1), "other.exe", None)

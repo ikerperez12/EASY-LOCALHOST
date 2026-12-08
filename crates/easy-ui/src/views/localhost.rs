@@ -428,7 +428,11 @@ fn render_port_row_card(
                     }
 
                     if ui
-                        .add(styled_button("Close", ButtonVariant::Danger))
+                        .add_enabled(
+                            !row.port.is_forwarded(),
+                            styled_button("Close", ButtonVariant::Danger),
+                        )
+                        .on_disabled_hover_text("Puerto reenviado por un proceso compartido")
                         .clicked()
                     {
                         state.open_close_preview_for_process(
@@ -593,7 +597,11 @@ fn render_technical_table(
                             );
                         }
                         if ui
-                            .add(styled_button("Close", ButtonVariant::Danger))
+                            .add_enabled(
+                                !item.port.is_forwarded(),
+                                styled_button("Close", ButtonVariant::Danger),
+                            )
+                            .on_disabled_hover_text("Puerto reenviado por un proceso compartido")
                             .clicked()
                         {
                             state.open_close_preview_for_process(

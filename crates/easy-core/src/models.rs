@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::identity::{ProcessIdentity, SessionId};
+use crate::rules::is_shared_listener_process;
 
 /// Default graceful close wait window in milliseconds (within 1.5s-3.0s).
 pub const DEFAULT_GRACEFUL_WAIT_MS: u64 = 2_000;
@@ -294,9 +295,21 @@ impl PortInfo {
         }
     }
 
+    /// Returns whether the listener is reached through shared Docker or WSL infrastructure.
+    pub fn is_forwarded(&self) -> bool {
+        !matches!(self.origin, ListenerOrigin::Native)
+            || is_shared_listener_process(&self.process_name)
+            || Path::new(&self.exe_path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_shared_listener_process)
+    }
+
     /// Returns the best available local path for project folder actions.
     pub fn launch_path(&self) -> &str {
-        if !self.project_root.is_empty() {
+        if self.is_forwarded() {
+            ""
+        } else if !self.project_root.is_empty() {
             &self.project_root
         } else if !self.cwd.is_empty() {
             &self.cwd

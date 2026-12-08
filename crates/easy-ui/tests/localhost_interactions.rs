@@ -4,7 +4,7 @@ use easy_core::{PortInfo, PortStatus, ProcessIdentity, UiCommand};
 use easy_ui::{views::localhost, UiCommandSink, UiPresentationState};
 use egui::{vec2, OutputCommand};
 use egui_kittest::Harness;
-use kittest::Queryable as _;
+use kittest::{NodeT as _, Queryable as _};
 
 #[test]
 fn localhost_ui_preserves_legacy_navigation_and_emits_safe_actions() {
@@ -75,4 +75,41 @@ fn localhost_ui_preserves_legacy_navigation_and_emits_safe_actions() {
     assert!(
         matches!(commands.try_recv().unwrap(), UiCommand::OpenProjectFolder { path } if path == Path::new(r"C:\dev\fixture"))
     );
+}
+
+#[test]
+fn shared_port_owner_with_docker_lookup_disabled_cannot_be_closed_from_localhost() {
+    let identity = ProcessIdentity::new(2468, 43210).unwrap();
+    let mut port = PortInfo::new(
+        5173,
+        identity,
+        "com.docker.backend.exe",
+        PortStatus::Listening,
+    );
+    port.cwd = r"C:\dev\unrelated".into();
+
+    let mut state = UiPresentationState::default();
+    let mut snapshot = (*state.snapshot).clone();
+    snapshot.ports.push(port);
+    state.ingest_snapshot(Arc::new(snapshot), true);
+
+    let (sink, mut commands, _extended) = UiCommandSink::channel_pair();
+    let mut harness = Harness::builder()
+        .with_size(vec2(540.0, 620.0))
+        .build_ui_state(|ui, state| localhost::show(ui, state, &sink), state);
+
+    assert!(harness.state().port_groups[0].path.is_empty());
+    harness.get_by_label("Expand").click();
+    harness.run();
+    assert!(matches!(
+        commands.try_recv().unwrap(),
+        UiCommand::ExpandAllGroups
+    ));
+
+    let close = harness.get_by_label("Close");
+    assert!(close.accesskit_node().is_disabled());
+    close.click();
+    harness.run();
+    assert!(harness.state().close_preview_modal.is_none());
+    assert!(commands.try_recv().is_err());
 }

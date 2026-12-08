@@ -319,7 +319,7 @@ mod tests {
             windows_session_id: Some(1),
             name: "wslrelay.exe".to_string(),
             exe_path: None,
-            cwd: None,
+            cwd: Some(web_root.clone()),
             command_line: None,
             command_args: Vec::new(),
             env_vars: Vec::new(),
@@ -375,7 +375,7 @@ mod tests {
         pg_srv.await.unwrap();
 
         assert_eq!(output.ports.len(), 2);
-        assert_eq!(output.elapsed_ms, 36);
+        assert_eq!(output.elapsed_ms, 24);
 
         let mut by_pid: HashMap<u32, PortInfo> =
             output.ports.iter().cloned().map(|p| (p.pid(), p)).collect();
@@ -395,6 +395,8 @@ mod tests {
                 compose_project: Some("orders".to_string()),
             }
         );
+        assert!(pg.project_root.is_empty());
+        assert!(pg.launch_path().is_empty());
 
         // Structured insta JSON snapshot (redacting ephemeral ports & dynamic temp paths)
         let normalized_view = serde_json::json!({
@@ -425,7 +427,7 @@ mod tests {
 
         insta::assert_json_snapshot!(normalized_view, @r#"
         {
-          "elapsed_ms": 36,
+          "elapsed_ms": 24,
           "ports": [
             {
               "confidence": "medium",
@@ -471,7 +473,7 @@ mod tests {
                 "tcp_available": true
               },
               "process_name": "wslrelay.exe",
-              "project_name": "Unknown",
+              "project_name": "orders",
               "status": "listening"
             }
           ]
