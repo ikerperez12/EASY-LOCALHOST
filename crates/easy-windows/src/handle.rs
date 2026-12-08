@@ -6,8 +6,9 @@ use std::sync::{Mutex, OnceLock};
 
 use easy_core::{EasyResult, ProcessIdentity};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER,
-    ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE,
+    CloseHandle, SetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS,
+    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FILETIME, HANDLE,
+    INVALID_HANDLE_VALUE, STILL_ACTIVE,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPPROCESS,
@@ -147,9 +148,21 @@ impl JobHandle {
 
         // SAFETY: `lpJobAttributes` is null (default security, non-inheritable) and `name_ptr`
         // is either null or points to a NUL-terminated UTF-16 buffer valid for this call.
-        let raw = unsafe { CreateJobObjectW(core::ptr::null(), name_ptr) };
+        // Reset the thread-local status before checking whether the name already existed.
+        let raw = unsafe {
+            SetLastError(0);
+            CreateJobObjectW(core::ptr::null(), name_ptr)
+        };
+        let already_exists = name.is_some() && last_win32_error() == ERROR_ALREADY_EXISTS;
         // SAFETY: `CreateJobObjectW` returns null on failure or an owned job handle on success.
         let owned = unsafe { OwnedHandle::from_raw(raw, "job", "CreateJobObjectW") }?;
+        if already_exists {
+            return Err(WindowsError::from_win32_code(
+                "CreateJobObjectW",
+                ERROR_ALREADY_EXISTS,
+                "a job already exists for this session ID",
+            ));
+        }
         Ok(Self(owned))
     }
 

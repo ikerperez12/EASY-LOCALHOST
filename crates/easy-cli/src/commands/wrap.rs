@@ -2,14 +2,13 @@ use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
 
 use easy_core::{
     sanitize_command_line, AiSession, AuditAction, AuditEntry, JobController, MinimalSessionRecord,
     ProcessIdentity, SessionId, SessionLifecycleState, SessionSource, SessionTool,
 };
 use easy_sessions::ManagedSessionLauncher;
-use easy_windows::{spawn_wrapped_process, WindowsJobController, WrappedSpawnRequest};
+use easy_windows::{prepare_wrapped_process, WindowsJobController, WrappedSpawnRequest};
 
 use crate::cli::parse_session_tool;
 use crate::commands::common::{load_registry, record_audit};
@@ -48,12 +47,76 @@ pub fn run(
     req.allow_passive_fallback_on_job_denied = true;
 
     let controller = WindowsJobController::new();
-    let wrapped = spawn_wrapped_process(&req).map_err(|err| CliError::WrappedLaunch {
+    let mut registry = load_registry(env.paths)?;
+    let suspended = prepare_wrapped_process(&req).map_err(|err| CliError::WrappedLaunch {
         command: sanitize_command_line(&command.join(" ")),
         reason: err.to_string(),
     })?;
 
-    let mut registry = load_registry(env.paths)?;
+    let wrapped = suspended.register_and_resume(|wrapped| -> CliResult<()> {
+        let job_adapter = PreAssignedJobController::new(
+            &controller,
+            session_id.clone(),
+            wrapped.identity,
+            wrapped.job_name.clone(),
+        );
+        let launcher = ManagedSessionLauncher::new(&job_adapter, env.processes, env.clock);
+
+        if wrapped.job_assigned {
+            launcher.start_wrapped_session(
+                &mut registry,
+                tool.clone(),
+                wrapped.identity,
+                cwd.clone(),
+                Some(session_id.clone()),
+            )?;
+        } else {
+            let now = env.clock.now_utc();
+            let session = AiSession {
+                id: session_id.clone(),
+                tool: tool.clone(),
+                source: SessionSource::WrapJob,
+                state: SessionLifecycleState::Active,
+                root_identity: Some(wrapped.identity),
+                job_object_name: None,
+                workspace_root: cwd.clone(),
+                started_at: now,
+                ended_at: None,
+                last_seen_at: now,
+                tracked_children: Vec::new(),
+                associated_ports: Vec::new(),
+            };
+            registry.record_minimal(MinimalSessionRecord {
+                tool: tool.clone(),
+                session_id: session_id.clone(),
+                identity: wrapped.identity,
+                cwd: cwd.clone(),
+                timestamp: now,
+            })?;
+            registry.upsert_session(session)?;
+            registry.save()?;
+        }
+
+        record_audit(
+            env.paths,
+            &AuditEntry {
+                timestamp: env.clock.now_utc(),
+                session_id: Some(session_id.clone()),
+                action: AuditAction::SessionStarted {
+                    session_id: session_id.clone(),
+                    tool: tool.clone(),
+                    source: SessionSource::WrapJob,
+                },
+                outcome: format!(
+                    "job_assigned={} passive_backup_required={}",
+                    wrapped.job_assigned, wrapped.passive_backup_required
+                ),
+                detail: Some(sanitize_command_line(&command.join(" "))),
+            },
+        )?;
+        Ok(())
+    })?;
+
     let job_adapter = PreAssignedJobController::new(
         &controller,
         session_id.clone(),
@@ -61,60 +124,6 @@ pub fn run(
         wrapped.job_name.clone(),
     );
     let launcher = ManagedSessionLauncher::new(&job_adapter, env.processes, env.clock);
-
-    if wrapped.job_assigned {
-        launcher.start_wrapped_session(
-            &mut registry,
-            tool.clone(),
-            wrapped.identity,
-            cwd.clone(),
-            Some(session_id.clone()),
-        )?;
-    } else {
-        let now = env.clock.now_utc();
-        let session = AiSession {
-            id: session_id.clone(),
-            tool: tool.clone(),
-            source: SessionSource::WrapJob,
-            state: SessionLifecycleState::Active,
-            root_identity: Some(wrapped.identity),
-            job_object_name: None,
-            workspace_root: cwd.clone(),
-            started_at: now,
-            ended_at: None,
-            last_seen_at: now,
-            tracked_children: Vec::new(),
-            associated_ports: Vec::new(),
-        };
-        registry.record_minimal(MinimalSessionRecord {
-            tool: tool.clone(),
-            session_id: session_id.clone(),
-            identity: wrapped.identity,
-            cwd: cwd.clone(),
-            timestamp: now,
-        })?;
-        registry.upsert_session(session)?;
-        registry.save()?;
-    }
-
-    let sanitized_cmd = sanitize_command_line(&command.join(" "));
-    record_audit(
-        env.paths,
-        &AuditEntry {
-            timestamp: env.clock.now_utc(),
-            session_id: Some(session_id.clone()),
-            action: AuditAction::SessionStarted {
-                session_id: session_id.clone(),
-                tool: tool.clone(),
-                source: SessionSource::WrapJob,
-            },
-            outcome: format!(
-                "job_assigned={} passive_backup_required={}",
-                wrapped.job_assigned, wrapped.passive_backup_required
-            ),
-            detail: Some(sanitized_cmd),
-        },
-    )?;
 
     tracing::debug!(
         session_id = %session_id,
@@ -153,13 +162,10 @@ pub fn run(
         },
     )?;
 
-    drop(wrapped);
-    let _ = Duration::from_millis(0);
-
     Ok(CliExit::with_code(String::new(), exit_code))
 }
 
-/// Bridges an already-assigned anti-race [`spawn_wrapped_process`] handle with [`ManagedSessionLauncher`]
+/// Bridges an already-assigned [`prepare_wrapped_process`] handle with [`ManagedSessionLauncher`]
 /// without attempting a duplicate `AssignProcessToJobObject` call.
 struct PreAssignedJobController<'a> {
     inner: &'a WindowsJobController,

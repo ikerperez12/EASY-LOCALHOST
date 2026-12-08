@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use easy_core::{EasyError, EasyResult, JobController, ProcessIdentity, SessionId};
-use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     CREATE_SUSPENDED, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
@@ -69,12 +69,26 @@ impl WrappedProcess {
     pub fn wait(&self, timeout_ms: u32) -> EasyResult<Option<u32>> {
         // SAFETY: `self.process_handle.as_raw()` is an owned `CreateProcessW` handle with wait rights.
         let wait_res = unsafe { WaitForSingleObject(self.process_handle.as_raw(), timeout_ms) };
-        if wait_res == WAIT_OBJECT_0 {
-            let code = self.process_handle.exit_code()?;
-            unregister_own_group_identity(self.identity);
-            return Ok(Some(code));
+        match wait_res {
+            WAIT_OBJECT_0 => {
+                let code = self.process_handle.exit_code()?;
+                unregister_own_group_identity(self.identity);
+                Ok(Some(code))
+            }
+            WAIT_TIMEOUT => Ok(None),
+            WAIT_FAILED => Err(WindowsError::from_last_error(
+                "WaitForSingleObject",
+                format!("pid={}", self.identity.pid),
+            )
+            .into()),
+            other => Err(WindowsError::InvalidInput {
+                message: format!(
+                    "unexpected process wait result {other} for {}",
+                    self.identity
+                ),
+            }
+            .into()),
         }
-        Ok(None)
     }
 
     /// Returns `true` if the wrapped root process is still running.
@@ -99,6 +113,66 @@ impl WrappedProcess {
             return Ok(vec![self.identity]);
         };
         resolve_job_pids(job)
+    }
+}
+
+/// An assigned job and suspended child awaiting session registration.
+#[derive(Debug)]
+pub struct SuspendedWrappedProcess {
+    process: Option<WrappedProcess>,
+    primary_thread: OwnedHandle,
+}
+
+impl SuspendedWrappedProcess {
+    /// Resumes the child only after the caller has successfully registered the session.
+    pub fn register_and_resume<E: From<EasyError>>(
+        mut self,
+        register: impl FnOnce(&WrappedProcess) -> Result<(), E>,
+    ) -> Result<WrappedProcess, E> {
+        let process = self.process.as_ref().ok_or_else(|| EasyError::Platform {
+            operation: "ResumeThread".to_string(),
+            message: "missing suspended wrapped process".to_string(),
+        })?;
+        register(process)?;
+        if process.in_own_process_group {
+            register_own_group_identity(process.identity);
+        }
+        // SAFETY: The handle is the owned primary thread from CreateProcessW(CREATE_SUSPENDED).
+        let previous_count = unsafe { ResumeThread(self.primary_thread.as_raw()) };
+        if previous_count == u32::MAX {
+            return Err(EasyError::from(WindowsError::from_last_error(
+                "ResumeThread",
+                format!("pid={}", process.identity.pid),
+            ))
+            .into());
+        }
+        if previous_count != 1 {
+            return Err(EasyError::Platform {
+                operation: "ResumeThread".to_string(),
+                message: format!(
+                    "unexpected suspend count {previous_count} for {}",
+                    process.identity
+                ),
+            }
+            .into());
+        }
+        self.process.take().ok_or_else(|| {
+            EasyError::Platform {
+                operation: "ResumeThread".to_string(),
+                message: "missing resumed wrapped process".to_string(),
+            }
+            .into()
+        })
+    }
+}
+
+impl Drop for SuspendedWrappedProcess {
+    fn drop(&mut self) {
+        if let Some(process) = &self.process {
+            if let Err(error) = process.terminate() {
+                tracing::warn!(pid = process.identity.pid, %error, "could not terminate unregistered wrapped process");
+            }
+        }
     }
 }
 
@@ -223,6 +297,11 @@ impl JobController for WindowsJobController {
 /// 5. Record `ProcessIdentity { pid, creation_time }`
 /// 6. `ResumeThread` (checked `!= u32::MAX`)
 pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedProcess> {
+    prepare_wrapped_process(req)?.register_and_resume(|_| Ok(()))
+}
+
+/// Creates and assigns the suspended child. The caller registers it before resuming.
+pub fn prepare_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<SuspendedWrappedProcess> {
     if req.program.as_os_str().is_empty() {
         return Err(WindowsError::InvalidInput {
             message: "wrapped spawn program path cannot be empty".to_string(),
@@ -350,34 +429,18 @@ pub fn spawn_wrapped_process(req: &WrappedSpawnRequest) -> EasyResult<WrappedPro
         }
     };
 
-    // Step 5: Track own-process-group ownership prior to resuming execution.
-    if req.create_new_process_group {
-        register_own_group_identity(identity);
-    }
-
-    // Step 6: Resume the primary thread and check return != u32::MAX.
-    // SAFETY: `thread_handle.as_raw()` is the valid suspended main thread from `CreateProcessW`.
-    let prev_suspend_count = unsafe { ResumeThread(thread_handle.as_raw()) };
-    if prev_suspend_count == u32::MAX {
-        let err = WindowsError::from_last_error("ResumeThread", format!("pid={}", identity.pid));
-        unregister_own_group_identity(identity);
-        if let Some(job) = &assigned_job {
-            let _ = job.terminate_all(1);
-        } else {
-            let _ = process_handle.terminate(1);
-        }
-        return Err(err.into());
-    }
-
-    Ok(WrappedProcess {
-        identity,
-        job_name: job_assigned.then_some(job_name),
-        job_assigned,
-        passive_backup_required: true,
-        passive_backup_reason: backup_reason,
-        in_own_process_group: req.create_new_process_group,
-        job_handle: assigned_job,
-        process_handle,
+    Ok(SuspendedWrappedProcess {
+        process: Some(WrappedProcess {
+            identity,
+            job_name: job_assigned.then_some(job_name),
+            job_assigned,
+            passive_backup_required: true,
+            passive_backup_reason: backup_reason,
+            in_own_process_group: req.create_new_process_group,
+            job_handle: assigned_job,
+            process_handle,
+        }),
+        primary_thread: thread_handle,
     })
 }
 
@@ -403,6 +466,57 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn wrapped_child_waits_for_registration_and_rejects_duplicate_job_names() {
+        let req = WrappedSpawnRequest::new(
+            SessionId::new_v4(),
+            Path::new(r"C:\Windows\System32\cmd.exe"),
+            vec!["/d".into(), "/c".into(), "exit".into(), "7".into()],
+        );
+        let suspended = prepare_wrapped_process(&req).unwrap();
+        let child = suspended
+            .register_and_resume(|process| -> EasyResult<()> {
+                assert!(process.identity.is_verified());
+                assert_eq!(process.wait(100).unwrap(), None);
+                if process.job_assigned {
+                    let error = prepare_wrapped_process(&req).unwrap_err();
+                    assert!(error.to_string().contains("job already exists"));
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(child.wait(5_000).unwrap(), Some(7));
+    }
+
+    #[test]
+    fn failed_wrapped_registration_terminates_the_suspended_child() {
+        let req = WrappedSpawnRequest::new(
+            SessionId::new_v4(),
+            Path::new(r"C:\Windows\System32\cmd.exe"),
+            vec!["/d".into(), "/c".into(), "exit".into(), "0".into()],
+        );
+        let suspended = prepare_wrapped_process(&req).unwrap();
+        let mut handle = None;
+        let result = suspended.register_and_resume(|process| {
+            handle =
+                Some(ProcessHandle::open_verified(process.identity, PROCESS_SYNCHRONIZE).unwrap());
+            Err(EasyError::Platform {
+                operation: "register fixture".into(),
+                message: "simulated registration failure".into(),
+            })
+        });
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("registration failure"));
+        let handle = handle.unwrap();
+        // SAFETY: The process handle was independently opened with PROCESS_SYNCHRONIZE.
+        assert_eq!(
+            unsafe { WaitForSingleObject(handle.as_raw(), 5_000) },
+            WAIT_OBJECT_0
+        );
+    }
 
     #[test]
     fn wrapped_spawn_assigns_job_tracks_children_and_terminates_cleanly() {

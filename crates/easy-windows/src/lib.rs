@@ -24,7 +24,10 @@ pub use elevation::{
 };
 pub use error::WindowsError;
 pub use handle::{JobHandle, OwnedHandle, SnapshotHandle};
-pub use jobs::{spawn_wrapped_process, WindowsJobController, WrappedProcess, WrappedSpawnRequest};
+pub use jobs::{
+    prepare_wrapped_process, spawn_wrapped_process, SuspendedWrappedProcess, WindowsJobController,
+    WrappedProcess, WrappedSpawnRequest,
+};
 pub use memory::WindowsMemoryProvider;
 pub use networking::{
     classify_listener_origin, deduplicate_dual_stack_sockets, is_wslrelay_process_name,
