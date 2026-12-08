@@ -244,52 +244,74 @@ fn render_human_groups(
                                 toggle_clicked = true;
                             }
 
-                            ui.vertical(|ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    let title_resp = ui.add(
-                                        egui::Label::new(
-                                            RichText::new(&group.title)
-                                                .color(TEXT)
-                                                .size(14.0)
-                                                .strong(),
-                                        )
-                                        .sense(egui::Sense::click()),
-                                    );
-                                    if title_resp.clicked() {
-                                        toggle_clicked = true;
-                                    }
+                            let folder_button_width = 56.0;
+                            let body_width = ui.available_width()
+                                - folder_button_width
+                                - ui.spacing().item_spacing.x;
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(body_width.max(0.0), 26.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        let title_resp = ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&group.title)
+                                                    .color(TEXT)
+                                                    .size(14.0)
+                                                    .strong(),
+                                            )
+                                            .truncate()
+                                            .sense(egui::Sense::click()),
+                                        );
+                                        if title_resp.clicked() {
+                                            toggle_clicked = true;
+                                        }
 
-                                    let stats_text = format!(
-                                        "{} ports / {} active",
-                                        group.rows.len(),
-                                        group.active_count
-                                    );
-                                    let (stats_fg, stats_bg) = if group.active_count > 0 {
-                                        (ACCENT, ACCENT_DEEP)
-                                    } else {
-                                        (TEXT_SOFT, SURFACE_ROW)
-                                    };
-                                    pill_badge(ui, &stats_text, stats_fg, stats_bg);
+                                        let stats_text = format!(
+                                            "{} ports / {} active",
+                                            group.rows.len(),
+                                            group.active_count
+                                        );
+                                        let (stats_fg, stats_bg) = if group.active_count > 0 {
+                                            (ACCENT, ACCENT_DEEP)
+                                        } else {
+                                            (TEXT_SOFT, SURFACE_ROW)
+                                        };
+                                        pill_badge(ui, &stats_text, stats_fg, stats_bg);
 
-                                    for origin in &group.origin_summary_chips {
-                                        pill_badge(ui, origin, TEXT_SOFT, SURFACE_TINT);
-                                    }
-                                    for pkg in group.monorepo_packages.iter().take(2) {
-                                        pill_badge(ui, pkg, ACCENT, ACCENT_DEEP);
-                                    }
-                                });
+                                        for origin in &group.origin_summary_chips {
+                                            pill_badge(ui, origin, TEXT_SOFT, SURFACE_TINT);
+                                        }
+                                        for pkg in group.monorepo_packages.iter().take(2) {
+                                            pill_badge(ui, pkg, ACCENT, ACCENT_DEEP);
+                                        }
+                                    });
 
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(
-                                        RichText::new(&group.truncated_path)
-                                            .color(TEXT_MUTED)
-                                            .size(10.5),
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            for (chip, row) in
+                                                group.chips.iter().zip(&group.rows).rev()
+                                            {
+                                                port_chip(ui, chip, row.badge.fg, row.badge.bg);
+                                            }
+                                            ui.with_layout(
+                                                egui::Layout::left_to_right(egui::Align::Center),
+                                                |ui| {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(&group.truncated_path)
+                                                                .color(TEXT_MUTED)
+                                                                .size(10.5),
+                                                        )
+                                                        .truncate(),
+                                                    );
+                                                },
+                                            );
+                                        },
                                     );
-                                    for (chip, row) in group.chips.iter().zip(&group.rows) {
-                                        port_chip(ui, chip, row.badge.fg, row.badge.bg);
-                                    }
-                                });
-                            });
+                                },
+                            );
 
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -298,7 +320,8 @@ fn render_human_groups(
                                     if ui
                                         .add_enabled(
                                             has_path,
-                                            styled_button("Folder", ButtonVariant::Ghost),
+                                            styled_button("Folder", ButtonVariant::Ghost)
+                                                .min_size(egui::vec2(folder_button_width, 0.0)),
                                         )
                                         .clicked()
                                     {

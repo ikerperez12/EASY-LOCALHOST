@@ -229,4 +229,18 @@ The host had 47 to 48 ambient listeners. Each scan workload used five fresh proc
 
 Compared with Python, the installed Rust preview reduced median scan time by 28.6% and time to first rendered scan by 80.3%. Median RSS was 10.77 MiB lower than on the preceding Rust build and 15.03 MiB higher than on Python. Median USS and Private Bytes were 2.31 MiB and 31.13 MiB higher than on Python. All three memory counters still exceed the Python baseline, and M4 parity remains open.
 
-The four-hour test uses the installed executable with 50 loopback fixtures, samples once per minute, and keeps the test window unpinned in an isolated profile. Its results are pending.
+### Four-hour Windows run
+
+The `bbfae21629e0` executable ran with 50 loopback fixtures for 14,402.644 seconds and returned exit code 0. The runner captured 241 samples with a maximum gap of 60.048 seconds. The test window remained unpinned in an isolated profile. Its highest message-loop response time after warmup was 0.367 ms.
+
+| Metric | First five samples after warmup, median | Last five samples, median | Peak after warmup |
+|---|---:|---:|---:|
+| Handles | 388 | 389 | 404 |
+| Threads | 12 | 12 | 14 |
+| RSS (MiB) | 40.43 | 34.64 | 71.76 |
+| USS (MiB) | 22.20 | 15.48 | 34.43 |
+| Private Bytes (MiB) | 84.74 | 90.82 | 91.76 |
+
+Private Bytes increased by 6.07 MiB between the initial and final samples. Across successive 30-minute windows after warmup, its median ranged from 88.40 to 91.36 MiB. The last window had a median of 91.19 MiB. The run exercises the visible window and continuous scan for four hours. Longer runs are needed to distinguish the observed memory drift from a long-term leak.
+
+The released Python 3.0.4 portable executable is 19.46 MiB (20,406,153 bytes). Its local copy matched the GitHub release asset SHA-256. The Rust `bbfae21629e0` portable executable is 9.28 MiB (9,728,512 bytes), a 52.3% reduction. [Python v3.0.4 release](https://github.com/ikerperez12/EASY-LOCALHOST/releases/tag/v3.0.4)

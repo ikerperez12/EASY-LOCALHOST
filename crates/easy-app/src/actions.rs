@@ -516,16 +516,28 @@ impl AppActionExecutor {
 
         for step in &result.steps {
             if let CloseStepResult::SkippedProtected { reason } = &step.result {
+                let blocked_process = live_processes
+                    .iter()
+                    .find(|process| process.identity == step.identity);
+                let blocked_name = guarded_plan
+                    .items
+                    .iter()
+                    .find(|item| item.identity == step.identity)
+                    .map(|item| item.name.clone())
+                    .or_else(|| blocked_process.map(|process| process.name.clone()))
+                    .unwrap_or_else(|| format!("pid-{}", step.identity.pid));
                 audit_logger.record(&AuditEntry {
                     timestamp: now,
                     session_id: None,
                     action: AuditAction::ProtectedProcessBlocked {
                         pid: step.identity.pid,
-                        process_name: root_name.clone(),
+                        process_name: blocked_name,
                         reason: reason.clone(),
                     },
                     outcome: "blocked".to_string(),
-                    detail: root_cmd.clone(),
+                    detail: blocked_process
+                        .and_then(|process| process.command_line.as_deref())
+                        .map(sanitize_command_line),
                 })?;
             }
         }

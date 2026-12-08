@@ -113,3 +113,39 @@ fn shared_port_owner_with_docker_lookup_disabled_cannot_be_closed_from_localhost
     assert!(harness.state().close_preview_modal.is_none());
     assert!(commands.try_recv().is_err());
 }
+
+#[test]
+fn narrow_group_keeps_port_chips_clear_of_folder_button() {
+    let identity = ProcessIdentity::new(2468, 43210).unwrap();
+    let mut state = UiPresentationState::default();
+    let mut snapshot = (*state.snapshot).clone();
+    for port_number in [49766, 49767, 49768] {
+        let mut port = PortInfo::new(port_number, identity, "node.exe", PortStatus::Listening);
+        port.project_root =
+            r"C:\Users\developer\Documents\workspaces\fixture-project-with-a-long-name".into();
+        port.project_name = "Long local workspace".into();
+        snapshot.ports.push(port);
+    }
+    state.ingest_snapshot(Arc::new(snapshot), true);
+
+    let (sink, _, _) = UiCommandSink::channel_pair();
+    let harness = Harness::builder()
+        .with_size(vec2(460.0, 575.0))
+        .build_ui_state(|ui, state| localhost::show(ui, state, &sink), state);
+    let folder = harness
+        .get_by_label("Folder")
+        .accesskit_node()
+        .bounding_box()
+        .unwrap();
+    for chip in [":49766", ":49767", ":49768"] {
+        let bounds = harness
+            .get_by_label(chip)
+            .accesskit_node()
+            .bounding_box()
+            .unwrap();
+        assert!(
+            bounds.x1 + 8.0 < folder.x0,
+            "{chip} label {bounds:?} overlaps Folder {folder:?}"
+        );
+    }
+}
