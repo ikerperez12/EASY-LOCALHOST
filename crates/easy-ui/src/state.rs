@@ -138,6 +138,11 @@ pub enum UiUpdateEvent {
     HookVerifyReady(HookVerifyReport),
     AuditEntriesLoaded(Vec<AuditEntry>),
     DesktopSecurityLoaded(DesktopSecuritySettings),
+    DesktopPreferencesLoaded {
+        refresh_mode: easy_core::RefreshMode,
+        ui_mode: UiMode,
+        always_on_top: bool,
+    },
     StatusMessage {
         message: String,
         is_error: bool,
@@ -1375,31 +1380,37 @@ impl UiPresentationState {
 
     /// Applies a new immutable [`SystemSnapshot`] while preserving collapsed-by-default group visibility.
     pub fn ingest_snapshot(&mut self, snapshot: Arc<SystemSnapshot>, count_scan: bool) {
-        let groups = build_port_groups(&snapshot.ports);
-        let group_pairs: Vec<(&str, usize)> = groups
-            .iter()
-            .map(|g| (g.key.as_str(), g.active_count))
-            .collect();
-        let (next_expanded, next_known) = merge_group_visibility_state(
-            &self.app_state.expanded_groups,
-            &self.app_state.known_groups,
-            &group_pairs,
-        );
+        if self.snapshot.ports != snapshot.ports
+            || (self.port_groups.is_empty() && !snapshot.ports.is_empty())
+        {
+            let groups = build_port_groups(&snapshot.ports);
+            let group_pairs: Vec<(&str, usize)> = groups
+                .iter()
+                .map(|g| (g.key.as_str(), g.active_count))
+                .collect();
+            let (next_expanded, next_known) = merge_group_visibility_state(
+                &self.app_state.expanded_groups,
+                &self.app_state.known_groups,
+                &group_pairs,
+            );
 
-        self.app_state.expanded_groups = next_expanded;
-        self.app_state.known_groups = next_known;
-        self.app_state.ports = groups
-            .iter()
-            .flat_map(|g| g.rows.iter().map(|r| r.port.clone()))
-            .collect();
-        self.app_state.last_scan_time = Some(snapshot.captured_at);
+            self.app_state.expanded_groups = next_expanded;
+            self.app_state.known_groups = next_known;
+            self.app_state.ports = groups
+                .iter()
+                .flat_map(|g| g.rows.iter().map(|r| r.port.clone()))
+                .collect();
+            self.port_groups = groups;
+        }
         self.app_state.is_scanning = false;
+        if count_scan || snapshot.scan_elapsed_ms > 0 {
+            self.app_state.last_scan_time = Some(snapshot.captured_at);
+        }
         if count_scan {
             self.app_state.total_scans = self.app_state.total_scans.saturating_add(1);
         }
 
         self.cleanup_selection.sync_with_snapshot(&snapshot);
-        self.port_groups = groups;
         self.snapshot = snapshot;
 
         if count_scan {
@@ -1452,6 +1463,15 @@ impl UiPresentationState {
                 self.audit_entries = entries.into_iter().map(|e| e.sanitized()).collect();
             }
             UiUpdateEvent::DesktopSecurityLoaded(settings) => self.desktop_security = settings,
+            UiUpdateEvent::DesktopPreferencesLoaded {
+                refresh_mode,
+                ui_mode,
+                always_on_top,
+            } => {
+                self.app_state.refresh_mode = refresh_mode;
+                self.app_state.ui_mode = ui_mode;
+                self.app_state.always_on_top = always_on_top;
+            }
             UiUpdateEvent::StatusMessage { message, is_error } => {
                 self.status_message = message;
                 self.status_is_error = is_error;

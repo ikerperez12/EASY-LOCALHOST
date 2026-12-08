@@ -1,8 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use easy_core::{OrphanState, PortStatus, RefreshMode, SystemSnapshot, UiMode};
 use egui::{
-    CentralPanel, ColorImage, CornerRadius, Frame, Key, Margin, RichText, TextureHandle,
+    CentralPanel, ColorImage, CornerRadius, Frame, Key, Margin, Panel, RichText, TextureHandle,
     TextureOptions, Vec2, ViewportBuilder, ViewportCommand, WindowLevel,
 };
 use tokio::sync::{mpsc, watch};
@@ -37,6 +38,8 @@ pub struct EasyLocalhostUiApp {
     last_applied_layout: WindowLayoutMode,
     docked_on_startup: bool,
     sampling_visible: bool,
+    localhost_scroll_until: f64,
+    pending_snapshot: Option<Arc<SystemSnapshot>>,
     #[cfg(feature = "benchmark-render")]
     first_scan_painted: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -46,7 +49,7 @@ impl EasyLocalhostUiApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         snapshot_rx: watch::Receiver<Arc<SystemSnapshot>>,
-        updates_rx: mpsc::UnboundedReceiver<UiUpdateEvent>,
+        mut updates_rx: mpsc::UnboundedReceiver<UiUpdateEvent>,
         sink: UiCommandSink,
     ) -> Self {
         apply_graphite_lime_theme(&cc.egui_ctx);
@@ -54,6 +57,9 @@ impl EasyLocalhostUiApp {
         let receiver = SnapshotReceiver::new(snapshot_rx);
         let initial_snapshot = receiver.current_snapshot();
         let mut state = UiPresentationState::new(initial_snapshot);
+        while let Ok(event) = updates_rx.try_recv() {
+            state.apply_update_event(event);
+        }
 
         let brand_texture = load_brand_texture(&cc.egui_ctx);
         let tray = match TrayController::try_new(&cc.egui_ctx, "Easy Localhost") {
@@ -85,6 +91,8 @@ impl EasyLocalhostUiApp {
             last_applied_layout,
             docked_on_startup: false,
             sampling_visible: true,
+            localhost_scroll_until: 0.0,
+            pending_snapshot: None,
             #[cfg(feature = "benchmark-render")]
             first_scan_painted: Arc::default(),
         }
@@ -97,6 +105,19 @@ impl EasyLocalhostUiApp {
 
     fn process_background_channels(&mut self, ctx: &egui::Context) {
         if let Some(snapshot) = self.snapshot_rx.take_if_changed() {
+            self.pending_snapshot = Some(snapshot);
+        }
+        let (now, scrolling) =
+            ctx.input(|input| (input.time, input.smooth_scroll_delta != Vec2::ZERO));
+        let localhost_visible =
+            self.state.window_visible && self.state.active_view == ActiveView::Localhost;
+        if localhost_visible && scrolling {
+            self.localhost_scroll_until = now + 0.45;
+        }
+        if localhost_visible && self.pending_snapshot.is_some() && self.localhost_scroll_until > now
+        {
+            ctx.request_repaint_after(Duration::from_secs_f64(self.localhost_scroll_until - now));
+        } else if let Some(snapshot) = self.pending_snapshot.take() {
             self.state.ingest_snapshot(snapshot, true);
             if let Some(tray) = &self.tray {
                 let active_ports = self
@@ -235,112 +256,105 @@ impl EasyLocalhostUiApp {
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if let Some(tex) = &self.brand_texture {
-                        ui.image((tex.id(), Vec2::splat(30.0)));
+                    if let Some(texture) = &self.brand_texture {
+                        ui.image((texture.id(), Vec2::splat(30.0)));
                     } else {
-                        Frame::new()
-                            .fill(ACCENT)
-                            .corner_radius(CornerRadius::same(8))
-                            .inner_margin(Margin::symmetric(7, 5))
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("EL").color(CANVAS).strong().size(13.0));
-                            });
+                        pill_badge(ui, "EL", CANVAS, ACCENT);
                     }
-
-                    ui.vertical(|ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new("Easy Localhost")
-                                    .color(TEXT)
-                                    .size(16.5)
-                                    .strong(),
-                            );
-                            pill_badge(
-                                ui,
-                                &format!("v{}", env!("CARGO_PKG_VERSION")),
-                                ACCENT,
-                                ACCENT_DEEP,
-                            );
-                        });
-                        ui.label(
-                            RichText::new("Collapsed folders. Fast localhost actions.")
-                                .color(TEXT_SOFT)
-                                .size(11.0),
-                        );
-                    });
+                    ui.label(
+                        RichText::new("Easy Localhost")
+                            .color(TEXT)
+                            .size(19.0)
+                            .strong(),
+                    );
+                    pill_badge(
+                        ui,
+                        concat!("v", env!("CARGO_PKG_VERSION")),
+                        ACCENT,
+                        ACCENT_DEEP,
+                    );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                let reload_text = if self.state.app_state.is_scanning {
-                                    "Scanning..."
-                                } else {
-                                    "Reload"
-                                };
-                                if ui
-                                    .add(styled_button(reload_text, ButtonVariant::Secondary))
-                                    .clicked()
-                                {
-                                    self.state.request_refresh_now(&self.sink);
-                                }
-
-                                let pin_text = if self.state.app_state.always_on_top {
-                                    "Pinned"
-                                } else {
-                                    "Unpinned"
-                                };
-                                let pin_variant = if self.state.app_state.always_on_top {
+                        let pinned = self.state.app_state.always_on_top;
+                        if ui
+                            .add(styled_button(
+                                if pinned { "Pinned" } else { "Unpinned" },
+                                if pinned {
                                     ButtonVariant::Primary
                                 } else {
                                     ButtonVariant::Secondary
-                                };
-                                if ui.add(styled_button(pin_text, pin_variant)).clicked() {
-                                    self.state.toggle_always_on_top(&self.sink);
-                                }
-                            });
-
-                            ui.horizontal(|ui| {
-                                let refresh_variant = match self.state.app_state.refresh_mode {
-                                    RefreshMode::Auto => ButtonVariant::Primary,
-                                    RefreshMode::Manual => ButtonVariant::Secondary,
-                                    RefreshMode::Fixed10s | RefreshMode::Fixed5s => {
-                                        ButtonVariant::Accent
-                                    }
-                                };
-                                if ui
-                                    .add(styled_button(
-                                        self.state.app_state.refresh_button_text(),
-                                        refresh_variant,
-                                    ))
-                                    .clicked()
-                                {
-                                    self.state.cycle_refresh_mode(&self.sink);
-                                }
-
-                                let mode_text = match self.state.app_state.ui_mode {
-                                    UiMode::Human => "Humano",
-                                    UiMode::Technical => "Técnico",
-                                };
-                                let mode_variant = match self.state.app_state.ui_mode {
-                                    UiMode::Human => ButtonVariant::Ghost,
-                                    UiMode::Technical => ButtonVariant::Accent,
-                                };
-                                if ui.add(styled_button(mode_text, mode_variant)).clicked() {
-                                    self.state.toggle_ui_mode(&self.sink);
-                                }
-
-                                if ui
-                                    .add(styled_button(
-                                        self.state.layout_mode.button_label(),
-                                        ButtonVariant::Ghost,
-                                    ))
-                                    .clicked()
-                                {
-                                    self.state.layout_mode = self.state.layout_mode.toggle();
-                                }
-                            });
-                        });
+                                },
+                            ))
+                            .on_hover_text("Mantener la ventana encima")
+                            .clicked()
+                        {
+                            self.state.toggle_always_on_top(&self.sink);
+                        }
+                        let scanning = self.state.app_state.is_scanning;
+                        if ui
+                            .add_enabled(
+                                !scanning,
+                                styled_button(
+                                    if scanning { "Scanning..." } else { "Reload" },
+                                    ButtonVariant::Secondary,
+                                ),
+                            )
+                            .on_hover_text("Actualizar ahora (F5)")
+                            .clicked()
+                        {
+                            self.state.request_refresh_now(&self.sink);
+                        }
                     });
+                });
+
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let refresh_variant = match self.state.app_state.refresh_mode {
+                        RefreshMode::Auto => ButtonVariant::Primary,
+                        RefreshMode::Manual => ButtonVariant::Secondary,
+                        RefreshMode::Fixed10s | RefreshMode::Fixed5s => ButtonVariant::Accent,
+                    };
+                    if ui
+                        .add(styled_button(
+                            self.state.app_state.refresh_button_text(),
+                            refresh_variant,
+                        ))
+                        .on_hover_text("Cambiar intervalo de refresco")
+                        .clicked()
+                    {
+                        self.state.cycle_refresh_mode(&self.sink);
+                    }
+
+                    let (mode_text, mode_variant) = match self.state.app_state.ui_mode {
+                        UiMode::Human => ("Humano", ButtonVariant::Ghost),
+                        UiMode::Technical => ("Técnico", ButtonVariant::Accent),
+                    };
+                    if ui
+                        .add(styled_button(mode_text, mode_variant))
+                        .on_hover_text("Cambiar vista Humano / Técnico")
+                        .clicked()
+                    {
+                        self.state.toggle_ui_mode(&self.sink);
+                    }
+                    if ui
+                        .add(styled_button(
+                            self.state.layout_mode.button_label(),
+                            ButtonVariant::Ghost,
+                        ))
+                        .on_hover_text("Cambiar el tamaño de la ventana")
+                        .clicked()
+                    {
+                        self.state.layout_mode = self.state.layout_mode.toggle();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Collapsed folders. Fast localhost actions.")
+                                .color(TEXT_SOFT)
+                                .size(10.5),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text("Collapsed folders. Fast localhost actions.");
                 });
             });
     }
@@ -444,6 +458,16 @@ impl eframe::App for EasyLocalhostUiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
+        Panel::bottom("desktop_status")
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                Frame::new()
+                    .fill(CANVAS)
+                    .inner_margin(Margin::symmetric(10, 6)),
+            )
+            .show(ui, |ui| self.render_footer(ui));
+
         CentralPanel::default()
             .frame(Frame::new().fill(CANVAS).inner_margin(Margin::same(10)))
             .show(ui, |ui| {
@@ -452,31 +476,23 @@ impl eframe::App for EasyLocalhostUiApp {
                 self.render_navigation_tabs(ui);
                 ui.add_space(6.0);
 
-                let footer_reserve = 38.0;
-                let content_height = (ui.available_height() - footer_reserve).max(160.0);
-                ui.allocate_ui(
-                    Vec2::new(ui.available_width(), content_height),
-                    |ui| match self.state.active_view {
-                        ActiveView::Localhost => {
-                            views::localhost::show(ui, &mut self.state, &self.sink);
-                        }
-                        ActiveView::AiSessions => {
-                            views::sessions::show(ui, &mut self.state, &self.sink);
-                        }
-                        ActiveView::BackgroundApps => {
-                            views::background::show(ui, &mut self.state, &self.sink);
-                        }
-                        ActiveView::Cleanup => {
-                            views::cleanup::show(ui, &mut self.state, &self.sink);
-                        }
-                        ActiveView::Settings => {
-                            views::settings::show(ui, &mut self.state, &self.sink);
-                        }
-                    },
-                );
-
-                ui.add_space(4.0);
-                self.render_footer(ui);
+                match self.state.active_view {
+                    ActiveView::Localhost => {
+                        views::localhost::show(ui, &mut self.state, &self.sink);
+                    }
+                    ActiveView::AiSessions => {
+                        views::sessions::show(ui, &mut self.state, &self.sink);
+                    }
+                    ActiveView::BackgroundApps => {
+                        views::background::show(ui, &mut self.state, &self.sink);
+                    }
+                    ActiveView::Cleanup => {
+                        views::cleanup::show(ui, &mut self.state, &self.sink);
+                    }
+                    ActiveView::Settings => {
+                        views::settings::show(ui, &mut self.state, &self.sink);
+                    }
+                }
             });
 
         views::localhost::render_close_preview_modal(&ctx, &mut self.state, &self.sink);

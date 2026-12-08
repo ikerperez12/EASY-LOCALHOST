@@ -572,6 +572,8 @@ impl AppRuntime {
     ) -> AppResult<Self> {
         let engine_state = SharedEngineState::initialize(paths)?;
         let initial_refresh_mode = engine_state.settings.refresh_mode;
+        let initial_ui_mode = engine_state.settings.ui_mode;
+        let initial_always_on_top = engine_state.settings.always_on_top;
         let initial_security = engine_state.settings.security;
         let initial_hooks = engine_state
             .hook_installer
@@ -590,6 +592,11 @@ impl AppRuntime {
         let (ui_sink, mut ui_cmd_rx, mut ui_ext_rx) = UiCommandSink::channel_pair();
         let (updates_tx, updates_rx) = mpsc::unbounded_channel();
         let ui_events = UiEventSender::new(updates_tx);
+        ui_events.send(UiUpdateEvent::DesktopPreferencesLoaded {
+            refresh_mode: initial_refresh_mode,
+            ui_mode: initial_ui_mode,
+            always_on_top: initial_always_on_top,
+        });
         ui_events.send(UiUpdateEvent::DesktopSecurityLoaded(initial_security));
 
         if !initial_audit.is_empty() {

@@ -196,6 +196,23 @@ mod tests {
             "1 folders | 4 localhost | 3 active | 14 ms"
         );
 
+        let unchanged_groups = state.port_groups.as_ptr();
+        let mut next_scan = (*state.snapshot).clone();
+        next_scan.captured_at += chrono::Duration::seconds(7);
+        let next_scan_time = next_scan.captured_at;
+        state.ingest_snapshot(Arc::new(next_scan), true);
+        assert_eq!(state.port_groups.as_ptr(), unchanged_groups);
+        assert_eq!(state.app_state.last_scan_time, Some(next_scan_time));
+
+        state.apply_update_event(UiUpdateEvent::DesktopPreferencesLoaded {
+            refresh_mode: easy_core::RefreshMode::Manual,
+            ui_mode: UiMode::Technical,
+            always_on_top: false,
+        });
+        assert_eq!(state.app_state.refresh_mode, easy_core::RefreshMode::Manual);
+        assert_eq!(state.app_state.ui_mode, UiMode::Technical);
+        assert!(!state.app_state.always_on_top);
+
         let (sink, mut cmd_rx, _) = UiCommandSink::channel_pair();
         let alpha_key = state.port_groups[0].key.clone();
         state.toggle_group_expanded(&alpha_key, &sink);

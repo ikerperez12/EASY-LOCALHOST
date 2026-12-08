@@ -5,9 +5,9 @@ use egui::{
 
 use crate::error::{UiError, UiResult};
 
-/// Embedded application icon (`assets/icon.png`) compiled directly into the binary
+/// The 128px PNG frame from `assets/icon.ico`, embedded directly in the binary
 /// so the GUI thread never performs runtime disk I/O to load branding assets.
-pub const EMBEDDED_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
+pub const EMBEDDED_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon-ui.png");
 
 /// Compact floating window geometry matching Easy Localhost v3.0.4 ergonomics.
 pub const DEFAULT_COMPACT_SIZE: Vec2 = Vec2::new(540.0, 720.0);

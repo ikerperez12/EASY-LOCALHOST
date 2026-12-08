@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use easy_core::{PortStatus, UiCommand, UiMode};
@@ -24,21 +25,31 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiPresentationState, sink: &UiCommand
     render_filter_bar(ui, state);
     ui.add_space(6.0);
 
+    let groups = std::mem::take(&mut state.port_groups);
     let filtered_groups = filter_groups(
-        &state.port_groups,
+        &groups,
         &state.localhost_filter,
         state.localhost_status_filter,
     );
 
     if filtered_groups.is_empty() {
-        render_empty_state(ui, !state.port_groups.is_empty());
-        return;
+        render_empty_state(ui, !groups.is_empty());
+    } else {
+        match state.app_state.ui_mode {
+            UiMode::Human => render_human_groups(ui, state, sink, &filtered_groups),
+            UiMode::Technical => {
+                let table_width = ui.available_width().max(960.0);
+                ScrollArea::horizontal()
+                    .id_salt("localhost_technical_width")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(table_width);
+                        render_technical_table(ui, state, sink, &filtered_groups);
+                    });
+            }
+        }
     }
-
-    match state.app_state.ui_mode {
-        UiMode::Human => render_human_groups(ui, state, sink, &filtered_groups),
-        UiMode::Technical => render_technical_table(ui, state, sink, &filtered_groups),
-    }
+    state.port_groups = groups;
 }
 
 fn render_summary_toolbar(
@@ -88,9 +99,8 @@ fn render_summary_toolbar(
 fn render_filter_bar(ui: &mut egui::Ui, state: &mut UiPresentationState) {
     ui.horizontal_wrapped(|ui| {
         ui.add_sized(
-            [180.0, 26.0],
-            TextEdit::singleline(&mut state.localhost_filter)
-                .hint_text("Filtrar puerto, proyecto, PID..."),
+            [140.0, 26.0],
+            TextEdit::singleline(&mut state.localhost_filter).hint_text("Puerto, proyecto, PID"),
         );
 
         let filters: [(&str, Option<PortStatus>); 4] = [
@@ -113,55 +123,69 @@ fn render_filter_bar(ui: &mut egui::Ui, state: &mut UiPresentationState) {
     });
 }
 
-fn filter_groups(
-    groups: &[PortGroupViewModel],
+fn filter_groups<'a>(
+    groups: &'a [PortGroupViewModel],
     query: &str,
     status_filter: Option<PortStatus>,
-) -> Vec<PortGroupViewModel> {
+) -> Cow<'a, [PortGroupViewModel]> {
     let q = query.trim().to_ascii_lowercase();
-    groups
-        .iter()
-        .filter_map(|group| {
-            let matching_rows: Vec<PortRowViewModel> = group
-                .rows
-                .iter()
-                .filter(|row| {
-                    if let Some(status) = status_filter {
-                        if row.port.status != status {
-                            return false;
+    if q.is_empty() && status_filter.is_none() {
+        return Cow::Borrowed(groups);
+    }
+    Cow::Owned(
+        groups
+            .iter()
+            .filter_map(|group| {
+                let matching_rows: Vec<PortRowViewModel> = group
+                    .rows
+                    .iter()
+                    .filter(|row| {
+                        if let Some(status) = status_filter {
+                            if row.port.status != status {
+                                return false;
+                            }
                         }
-                    }
-                    if q.is_empty() {
-                        return true;
-                    }
-                    let port_str = row.port.port.to_string();
-                    let pid_str = row.port.pid().to_string();
-                    group.title.to_ascii_lowercase().contains(&q)
-                        || group.path.to_ascii_lowercase().contains(&q)
-                        || row.port.process_name.to_ascii_lowercase().contains(&q)
-                        || port_str.contains(&q)
-                        || pid_str.contains(&q)
-                        || row
-                            .monorepo_tag
-                            .as_deref()
-                            .is_some_and(|tag| tag.to_ascii_lowercase().contains(&q))
-                        || row
-                            .origin_chips
-                            .iter()
-                            .any(|chip| chip.to_ascii_lowercase().contains(&q))
-                })
-                .cloned()
-                .collect();
+                        if q.is_empty() {
+                            return true;
+                        }
+                        let port_str = row.port.port.to_string();
+                        let pid_str = row.port.pid().to_string();
+                        group.title.to_ascii_lowercase().contains(&q)
+                            || group.path.to_ascii_lowercase().contains(&q)
+                            || row.port.process_name.to_ascii_lowercase().contains(&q)
+                            || port_str.contains(&q)
+                            || pid_str.contains(&q)
+                            || row
+                                .monorepo_tag
+                                .as_deref()
+                                .is_some_and(|tag| tag.to_ascii_lowercase().contains(&q))
+                            || row
+                                .origin_chips
+                                .iter()
+                                .any(|chip| chip.to_ascii_lowercase().contains(&q))
+                    })
+                    .cloned()
+                    .collect();
 
-            if matching_rows.is_empty() {
-                None
-            } else {
-                let mut cloned = group.clone();
-                cloned.rows = matching_rows;
-                Some(cloned)
-            }
-        })
-        .collect()
+                if matching_rows.is_empty() {
+                    None
+                } else {
+                    let mut cloned = group.clone();
+                    cloned.active_count = matching_rows
+                        .iter()
+                        .filter(|row| row.port.status == PortStatus::Active)
+                        .count();
+                    cloned.chips = matching_rows
+                        .iter()
+                        .take(3)
+                        .map(|row| format!(":{}", row.port.port))
+                        .collect();
+                    cloned.rows = matching_rows;
+                    Some(cloned)
+                }
+            })
+            .collect(),
+    )
 }
 
 fn render_empty_state(ui: &mut egui::Ui, filtered_out: bool) {
@@ -201,112 +225,114 @@ fn render_human_groups(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for group in groups {
-                let expanded = state.app_state.expanded_groups.contains(&group.key);
-                let mut toggle_clicked = false;
+                ui.push_id(&group.key, |ui| {
+                    let expanded = state.app_state.expanded_groups.contains(&group.key);
+                    let mut toggle_clicked = false;
 
-                card_frame(expanded, group.active_count > 0).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let toggle_variant = if expanded && group.active_count > 0 {
-                            ButtonVariant::Accent
-                        } else {
-                            ButtonVariant::Secondary
-                        };
-                        let glyph = if expanded { "-" } else { "+" };
-                        if ui
-                            .add_sized([26.0, 26.0], styled_button(glyph, toggle_variant))
-                            .clicked()
-                        {
-                            toggle_clicked = true;
-                        }
-
-                        ui.vertical(|ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let title_resp = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&group.title).color(TEXT).size(14.0).strong(),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                );
-                                if title_resp.clicked() {
-                                    toggle_clicked = true;
-                                }
-
-                                let stats_text = format!(
-                                    "{} ports / {} active",
-                                    group.rows.len(),
-                                    group.active_count
-                                );
-                                let (stats_fg, stats_bg) = if group.active_count > 0 {
-                                    (ACCENT, ACCENT_DEEP)
-                                } else {
-                                    (TEXT_SOFT, SURFACE_ROW)
-                                };
-                                pill_badge(ui, &stats_text, stats_fg, stats_bg);
-
-                                for origin in &group.origin_summary_chips {
-                                    pill_badge(ui, origin, TEXT_SOFT, SURFACE_TINT);
-                                }
-                                for pkg in group.monorepo_packages.iter().take(2) {
-                                    pill_badge(ui, pkg, ACCENT, ACCENT_DEEP);
-                                }
-                            });
-
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(&group.truncated_path)
-                                        .color(TEXT_MUTED)
-                                        .size(10.5),
-                                );
-                                for chip in &group.chips {
-                                    let matching_status = group
-                                        .rows
-                                        .iter()
-                                        .find(|r| format!(":{}", r.port.port) == *chip);
-                                    let (fg, bg) = matching_status
-                                        .map_or((TEXT_SOFT, SURFACE_ROW), |r| {
-                                            (r.badge.fg, r.badge.bg)
-                                        });
-                                    port_chip(ui, chip, fg, bg);
-                                }
-                            });
-                        });
-
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let has_path = !group.path.is_empty();
+                    card_frame(expanded, group.active_count > 0).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let toggle_variant = if expanded && group.active_count > 0 {
+                                ButtonVariant::Accent
+                            } else {
+                                ButtonVariant::Secondary
+                            };
+                            let glyph = if expanded { "-" } else { "+" };
                             if ui
-                                .add_enabled(
-                                    has_path,
-                                    styled_button("Folder", ButtonVariant::Ghost),
-                                )
+                                .add_sized([26.0, 26.0], styled_button(glyph, toggle_variant))
                                 .clicked()
                             {
-                                state.dispatch_command(
-                                    sink,
-                                    UiCommand::OpenProjectFolder {
-                                        path: PathBuf::from(&group.path),
-                                    },
-                                );
-                                state.set_status(
-                                    format!("Opening folder {}", group.truncated_path),
-                                    false,
-                                );
+                                toggle_clicked = true;
                             }
+
+                            ui.vertical(|ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    let title_resp = ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&group.title)
+                                                .color(TEXT)
+                                                .size(14.0)
+                                                .strong(),
+                                        )
+                                        .sense(egui::Sense::click()),
+                                    );
+                                    if title_resp.clicked() {
+                                        toggle_clicked = true;
+                                    }
+
+                                    let stats_text = format!(
+                                        "{} ports / {} active",
+                                        group.rows.len(),
+                                        group.active_count
+                                    );
+                                    let (stats_fg, stats_bg) = if group.active_count > 0 {
+                                        (ACCENT, ACCENT_DEEP)
+                                    } else {
+                                        (TEXT_SOFT, SURFACE_ROW)
+                                    };
+                                    pill_badge(ui, &stats_text, stats_fg, stats_bg);
+
+                                    for origin in &group.origin_summary_chips {
+                                        pill_badge(ui, origin, TEXT_SOFT, SURFACE_TINT);
+                                    }
+                                    for pkg in group.monorepo_packages.iter().take(2) {
+                                        pill_badge(ui, pkg, ACCENT, ACCENT_DEEP);
+                                    }
+                                });
+
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(&group.truncated_path)
+                                            .color(TEXT_MUTED)
+                                            .size(10.5),
+                                    );
+                                    for (chip, row) in group.chips.iter().zip(&group.rows) {
+                                        port_chip(ui, chip, row.badge.fg, row.badge.bg);
+                                    }
+                                });
+                            });
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let has_path = !group.path.is_empty();
+                                    if ui
+                                        .add_enabled(
+                                            has_path,
+                                            styled_button("Folder", ButtonVariant::Ghost),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.dispatch_command(
+                                            sink,
+                                            UiCommand::OpenProjectFolder {
+                                                path: PathBuf::from(&group.path),
+                                            },
+                                        );
+                                        state.set_status(
+                                            format!("Opening folder {}", group.truncated_path),
+                                            false,
+                                        );
+                                    }
+                                },
+                            );
                         });
+
+                        if expanded {
+                            ui.add_space(6.0);
+                            for (idx, row) in group.rows.iter().enumerate() {
+                                ui.push_id((row.port.port, row.port.identity), |ui| {
+                                    render_port_row_card(ui, idx, row, state, sink);
+                                });
+                                ui.add_space(4.0);
+                            }
+                        }
                     });
 
-                    if expanded {
-                        ui.add_space(6.0);
-                        for (idx, row) in group.rows.iter().enumerate() {
-                            render_port_row_card(ui, idx, row, state, sink);
-                            ui.add_space(4.0);
-                        }
+                    if toggle_clicked {
+                        state.toggle_group_expanded(&group.key, sink);
                     }
+                    ui.add_space(6.0);
                 });
-
-                if toggle_clicked {
-                    state.toggle_group_expanded(&group.key, sink);
-                }
-                ui.add_space(6.0);
             }
         });
 }
@@ -358,7 +384,11 @@ fn render_port_row_card(
                 } else {
                     format!("{}: {}", row.source_label, row.source_path)
                 };
-                ui.label(RichText::new(source_text).color(TEXT_MUTED).size(10.5));
+                ui.add(
+                    egui::Label::new(RichText::new(&source_text).color(TEXT_MUTED).size(10.5))
+                        .truncate(),
+                )
+                .on_hover_text(source_text);
 
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -426,11 +456,13 @@ fn render_technical_table(
         .iter()
         .flat_map(|g| g.rows.iter().map(move |r| (g, r)))
         .collect();
+    let max_scroll_height = (ui.available_height() - 42.0).max(40.0);
 
     TableBuilder::new(ui)
         .id_salt("localhost_technical_table")
         .striped(true)
         .resizable(true)
+        .max_scroll_height(max_scroll_height)
         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
         .column(Column::initial(64.0).at_least(54.0))
         .column(Column::initial(130.0).at_least(90.0))
